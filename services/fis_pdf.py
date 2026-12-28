@@ -91,9 +91,9 @@ DIKKAT = "Lütfen dikkatle okuyunuz."   # ödeme kutusunun üstünde kırmızı
 _KIRMIZI = (200, 0, 0)
 
 
-ODEME_METNI = ("Ödeme koşulları yukarıda belirtildiği gibidir. Ürünleri teslim aldığınızda bu "
-               "koşulları kabul etmiş sayılırsınız. Anlayışınız için teşekkür eder, hayırlı "
-               "işler dileriz.")
+ODEME_METNI = ("Ödemenizi yukarıda belirtilen koşullara uygun olarak yapmanızı rica ederiz. "
+               "Dairenin teslim alınmasıyla bu koşullar kabul edilmiş sayılır. "
+               f"{FIRMA}'u tercih ettiğiniz için teşekkür ederiz.")
 
 
 def odeme_kutusu(tarih, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str, str]:

@@ -211,7 +211,8 @@ def test_satis_fisinde_odeme_vadesi(repo, monkeypatch):
     satir = [dokum.UrunSatiri("Masa", 1, 100)]
     g = date(2026, 12, 29)
     html = onizleme_html("Örnek", satir, 0, g, vade_gun=7)
-    assert "Ödeme koşulları yukarıda belirtildiği gibidir." in html and "05.01.2027" in html
+    assert "Dairenin teslim alınmasıyla bu koşullar kabul edilmiş sayılır." in html
+    assert "Ürünleri teslim" not in html and "05.01.2027" in html
     assert "7 gün" in html and "yerine geçmez" not in html
     html = onizleme_html("Örnek", satir, 0, g, odeme_sekli="Nakit")   # vade kapalı
     assert "Ödeme şekli" in html and "vade" not in html.lower() and "Son ödeme" not in html

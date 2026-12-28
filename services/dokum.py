@@ -40,10 +40,43 @@ class UrunSatiri:
     urun: str
     adet: int
     birim_fiyat: Decimal
+    icerik: list[str] = field(default_factory=list)   # paketin içindekiler: "2 × Sandalye"
 
     @property
     def tutar(self) -> Decimal:
         return yuvarla(self.birim_fiyat * self.adet)
+
+
+def paket_icerigi(kalemler: list[tuple[str, int]], paket_adedi: int = 1) -> list[str]:
+    """Fişte paketin altında yazan içindekiler, 1 paket için: ["Buzdolabı", "2 × Sandalye"].
+
+    Aynı ürünün satırları birleşir (kuruş farkı satırı bölmüş olabilir)."""
+    toplam: dict[str, int] = {}
+    for ad, adet in kalemler:
+        toplam[ad] = toplam.get(ad, 0) + adet
+    return [ad if n == paket_adedi else f"{n // paket_adedi} × {ad}" for ad, n in toplam.items()]
+
+
+def _urun_satirlari(satirlar: list[dict], paketler: list[dict],
+                    varyant_ad: dict[str, str]) -> list[UrunSatiri]:
+    """İşlemin fiş kalemleri: önce paketler (tek kalem + içindekiler), sonra tek ürünler."""
+    def ad(s) -> str:
+        return varyant_ad.get(str(s["varyant_id"]), "(ürün bulunamadı)")
+    sonuc = []
+    for p in paketler:
+        n = tamsayi(p["adet"], "adet")
+        ic = [(ad(s), tamsayi(s["adet"], "adet")) for s in satirlar
+              if metin(s.get("satis_paket_id")) == str(p["satis_paket_id"])]
+        sonuc.append(UrunSatiri(metin(p["ad"]), n, yuvarla(p["fiyat"]), paket_icerigi(ic, n)))
+    kimlikler = {str(p["satis_paket_id"]) for p in paketler}
+    return sonuc + [UrunSatiri(ad(s), tamsayi(s["adet"], "adet"), yuvarla(s["birim_fiyat"]))
+                    for s in satirlar if metin(s.get("satis_paket_id")) not in kimlikler]
+
+
+def _urun_hucresi(u: UrunSatiri) -> str:
+    """HTML fişte ürün adı; pakette altında fiyatsız içindekiler."""
+    return _e(u.urun) + (f"<div class='kucuk'>{_e(' · '.join(u.icerik))}</div>"
+                         if u.icerik else "")
 
 
 @dataclass
@@ -221,6 +254,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
     satirlar, kasa, cari_h = (grupla(schema.ISLEM_SATIRLARI), grupla(schema.KASA_HAREKETLERI),
                               grupla(schema.CARI_HAREKETLERI))
     kart_h = grupla(schema.KART_HAREKETLERI)
+    satis_paketleri = grupla(schema.SATIS_PAKETLERI)
     kart_ad = {str(k["kart_id"]): metin(k["ad"]) for k in repo.read(schema.KREDI_KARTLARI)}
     banka_ad = {str(b["banka_id"]): metin(b["ad"]) for b in repo.read(schema.BANKALAR)}
 
@@ -347,9 +381,8 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             aciklama=metin(i.get("aciklama")) or metin(i.get("gider_kategori")),
             toplam=toplam_g, ara_toplam=yuvarla(i["ara_toplam"]) if urunler_g else toplam_g,
             indirim=yuvarla(i["indirim"]) if urunler_g else SIFIR,
-            urunler=[UrunSatiri(urun=varyant_ad.get(str(s["varyant_id"]), "(ürün bulunamadı)"),
-                                adet=tamsayi(s["adet"], "adet"),
-                                birim_fiyat=yuvarla(s["birim_fiyat"])) for s in urunler_g],
+            urunler=_urun_satirlari(urunler_g, satis_paketleri[iid] if urunler_g else [],
+                                    varyant_ad),
             odemeler=odemeler, taksitler=taksitler_g, dagitim=dagitim,
             borc=yuvarla(sum((yuvarla(h["borc"]) for h in asil_cari), SIFIR)),
             alacak=yuvarla(sum((yuvarla(h["alacak"]) for h in asil_cari), SIFIR)),
@@ -418,7 +451,7 @@ def _islem_kutusu(i: DokumIslemi) -> str:
         p.append("<table><tr><th>Ürün</th><th class='s'>Adet</th><th class='s'>Birim fiyat</th>"
                  "<th class='s'>Tutar</th></tr>")
         for u in i.urunler:
-            p.append(f"<tr><td>{_e(u.urun)}</td><td class='s'>{u.adet}</td>"
+            p.append(f"<tr><td>{_urun_hucresi(u)}</td><td class='s'>{u.adet}</td>"
                      f"<td class='s'>{tl(u.birim_fiyat)}</td><td class='s'>{tl(u.tutar)}</td></tr>")
         if i.indirim:
             p.append(f"<tr><td colspan='3'>Ara toplam</td><td class='s'>{tl(i.ara_toplam)}</td></tr>"
@@ -721,7 +754,7 @@ def fis_html(d: Dokum, i: DokumIslemi) -> str:
         p.append("<table><tr><th>Ürün</th><th class='s'>Adet</th><th class='s'>Birim fiyat</th>"
                  "<th class='s'>Tutar</th></tr>")
         for u in i.urunler:
-            p.append(f"<tr><td>{_e(u.urun)}</td><td class='s'>{u.adet}</td>"
+            p.append(f"<tr><td>{_urun_hucresi(u)}</td><td class='s'>{u.adet}</td>"
                      f"<td class='s'>{tl(u.birim_fiyat)}</td><td class='s'>{tl(u.tutar)}</td></tr>")
         if i.indirim:
             p.append(f"<tr><td colspan='3'>İndirim</td><td class='s'>−{tl(i.indirim)}</td></tr>")

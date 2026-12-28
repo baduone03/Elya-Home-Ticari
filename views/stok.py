@@ -10,6 +10,7 @@ from views.ortak import (
     fis_goster, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim,
     tutar_girisi, kalici_temizle, kayit_dugmesi, kayit_sonucu_goster,
 )
+from views.paket import paket_sekmesi
 from views.sepet import kart_sepeti
 from views.stok_grafik import grafik_html
 
@@ -22,14 +23,15 @@ st.title("📦 Stok")
 # Silinmiş ürünler hiçbir listede gösterilmez.
 kalemler = [v for v in stok.varyant_listesi(R) if not v.silindi]
 kalem = {v.varyant_id: v for v in kalemler}
+stoklu = {i: v for i, v in kalem.items() if not v.hizmet}   # hizmetin stok hareketi olmaz
 urun_kayitlari = {str(u["urun_id"]): u for u in stok.urunler(R)}
 
-SEKMELER = ["Liste", "Rapor", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre", "Açıktan"]
+SEKMELER = ["Liste", "Paketler", "Rapor", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre", "Açıktan"]
 
 
 def ad_yaz(v) -> str:
     """'Ürün – Renk – Ebat' (stok adedi olmadan)."""
-    return " – ".join([v.urun_ad] + [p for p in (v.renk, v.ebat) if p])
+    return v.ad
 
 
 def sekmeye_git(sekme: str, degerler: dict) -> None:
@@ -46,6 +48,8 @@ def _sil(vidler: list[str]) -> None:
         st.session_state.pop("urun_duzenle_sec", None)
 
 
+HIZMET_MALIYET_NOTU = ("Her satışta kârdan düşülür. Parasını ayrıca Gider olarak girecekseniz boş "
+                       "bırakın; yoksa iki kez düşer.")
 SIL_NOTU = ("Listelerden ve seçim kutularından kalkar. Geçmiş satış/alış kayıtları, fişler ve "
             "cari ekstreleri bozulmaz. Silinen ürün geri getirilemez; geçici gizlemek için "
             "'Pasifleştir'i kullanın.")
@@ -54,7 +58,8 @@ SIL_NOTU = ("Listelerden ve seçim kutularından kalkar. Geçmiş satış/alış
 @st.dialog("🗑 Ürünü sil")
 def urun_sil_penceresi(vidler: list[str]) -> None:
     for vid in vidler:
-        st.markdown(f"**{ad_yaz(kalem[vid])}** · stokta {kalem[vid].stok} adet")
+        st.markdown(f"**{ad_yaz(kalem[vid])}** · "
+                    + ("hizmet" if kalem[vid].hizmet else f"stokta {kalem[vid].stok} adet"))
     st.caption(SIL_NOTU)
     c1, c2 = st.columns(2)
     if c1.button(f"Evet, sil ({len(vidler)})", type="primary", key="urun_sil_evet"):
@@ -63,12 +68,12 @@ def urun_sil_penceresi(vidler: list[str]) -> None:
         st.rerun()
 
 
-# 7 sekme telefonda tek satıra sığsın
+# 8 sekme telefonda tek satıra sığsın
 st.html("""<style>@media (max-width:640px){
-.st-key-stok_sekme [role="tablist"]{gap:.6rem!important}
+.st-key-stok_sekme [role="tablist"]{gap:.45rem!important}
 .st-key-stok_sekme [role="tab"]{padding-left:0!important;padding-right:0!important;min-width:0!important}
 .st-key-stok_sekme [role="tab"] p{font-size:12.5px!important}}</style>""")
-tab_liste, tab_rapor, tab_yeni, tab_duzenle, tab_hareket, tab_ekstre, tab_acik = st.tabs(
+tab_liste, tab_paket, tab_rapor, tab_yeni, tab_duzenle, tab_hareket, tab_ekstre, tab_acik = st.tabs(
     SEKMELER, key="stok_sekme", on_change="rerun")
 
 # ---------------------------------------------------------------------------
@@ -87,8 +92,8 @@ with tab_liste:
     for v in gosterilen:
         gruplar.setdefault(v.urun_id, []).append(v)
     satir_gruplari = list(gruplar.values())
-    # aktifler önce, pasifler en altta (gri)
-    satir_gruplari.sort(key=lambda g: not any(v.aktif for v in g))
+    # aktifler önce, sonra hizmetler, pasifler en altta (gri)
+    satir_gruplari.sort(key=lambda g: (not any(v.aktif for v in g), g[0].hizmet))
 
     def renk_ozeti(g) -> str:
         """Yalnızca stokta olan renkler; stoksuzlar sayıyla özetlenir."""
@@ -100,7 +105,7 @@ with tab_liste:
             var.append(f"{len(g)} renk, stok yok" if not var else f"+{yok} renk stok yok")
         return " · ".join(var)
 
-    aktifler = [v for v in kalemler if v.aktif]
+    aktifler = [v for v in stoklu.values() if v.aktif]
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Aktif ürün", len({v.urun_id for v in aktifler}))
     m2.metric("Kritik seviyede", sum(v.kritik for v in aktifler))
@@ -113,18 +118,21 @@ with tab_liste:
     else:
         df = pd.DataFrame([{
             "Ürün": g[0].urun_ad + (f" – {g[0].ebat}" if g[0].ebat else ""),
-            "Stok": sum(v.stok for v in g), "Renkler": renk_ozeti(g),
+            "Stok": None if g[0].hizmet else sum(v.stok for v in g), "Renkler": renk_ozeti(g),
             "Alış": tl(g[0].alis_fiyat), "Satış fiyatı": tl(g[0].satis_fiyat),
-            "Kritik seviye": g[0].kritik_seviye,
-            "Durum": ("Pasif" if not any(v.aktif for v in g)
+            "Kritik seviye": None if g[0].hizmet else g[0].kritik_seviye,
+            "Durum": ("Pasif" if not any(v.aktif for v in g) else "Hizmet" if g[0].hizmet
                       else "⚠️ Kritik" if any(v.kritik for v in g if v.aktif) else "Normal"),
         } for g in satir_gruplari])
+        df = df.astype({"Stok": "Int64", "Kritik seviye": "Int64"})   # hizmette boş
         if not df["Renkler"].any():
             df = df.drop(columns=["Renkler"])
 
         def _renk(satir):
             if satir["Durum"] == "Pasif":
                 stil = "color: #999"
+            elif satir["Durum"] == "Hizmet":
+                stil = ""
             elif satir["Stok"] < 0:
                 stil = "background-color: #f8c9c4"
             elif satir["Durum"] == "⚠️ Kritik":
@@ -156,6 +164,7 @@ with tab_liste:
                               on_click=sekmeye_git, args=("Düzenle", {
                                   "urun_duzenle_sec": v0.varyant_id}))
                     d2.button("📜 Hareketler", key="stok_kutu_hareket", width="stretch",
+                              disabled=v0.hizmet,
                               on_click=sekmeye_git, args=("Hareketler", {
                                   "hareket_varyant": v0.varyant_id}))
                 aktifler_ = [v for v in secilen if v.aktif]
@@ -179,6 +188,9 @@ with tab_liste:
                 if d4.button("🗑 Sil", type="primary", key="stok_kutu_sil", width="stretch"):
                     urun_sil_penceresi([v.varyant_id for v in secilen])
 
+with tab_paket:
+    paket_sekmesi()
+
 # ---------------------------------------------------------------------------
 # Rapor: model model kalan stok grafiği; modele dokununca renkleri açılır
 # ---------------------------------------------------------------------------
@@ -200,20 +212,31 @@ with tab_rapor:
 # ---------------------------------------------------------------------------
 with tab_yeni:
     yv = st.session_state.setdefault("yu_surum", 0)
-    ad = st.text_input("Ürün adı *", placeholder="ör. Köşe Koltuk Takımı", key=f"yu_ad_{yv}")
+    turler = {"URUN": "📦 Ürün", "HIZMET": "🧰 Hizmet"}
+    hizmet = st.segmented_control("Tür", list(turler), format_func=turler.get, default="URUN",
+                                  key=f"yu_tur_{yv}", label_visibility="collapsed") == "HIZMET"
+    if hizmet:
+        st.caption("Stoğu olmayan iş: daire temizliği, kurulum, nakliye… Pakete eklenir ya da tek "
+                   "başına satılır.")
+    ad = st.text_input("Hizmet adı *" if hizmet else "Ürün adı *", key=f"yu_ad_{yv}",
+                       placeholder="ör. Daire temizliği" if hizmet else "ör. Köşe Koltuk Takımı")
     c3, c4 = st.columns(2)
     with c3:
-        alis = tutar_girisi("Alış fiyatı", key=f"yu_alis_{yv}")
+        alis = tutar_girisi("Bize maliyeti" if hizmet else "Alış fiyatı", key=f"yu_alis_{yv}",
+                            yardim=HIZMET_MALIYET_NOTU if hizmet else None)
     with c4:
         satis = tutar_girisi("Satış fiyatı", key=f"yu_satis_{yv}")
     if parca.ayak_mi(ad) and parca.takim_mi(ad):
         st.info("Masa ayağını **takım** olarak girin: 1 masanın ayakları = 1 takım. "
                 "Alış fiyatı da 1 takımın fiyatıdır.")
-    renkli = st.toggle("🎨 Renk / adet", key=f"yu_renkli_{yv}",
-                       help="Aynı ürünün renkleri tek ürün altında, her biri kendi adediyle "
-                            "tutulur (ör. Köşe Koltuk: Gri 3, Krem 2).")
+    renkli = not hizmet and st.toggle(
+        "🎨 Renk / adet", key=f"yu_renkli_{yv}",
+        help="Aynı ürünün renkleri tek ürün altında, her biri kendi adediyle tutulur "
+             "(ör. Köşe Koltuk: Gri 3, Krem 2).")
     renkler = None
-    if renkli:
+    if hizmet:
+        acilis = kritik = 0
+    elif renkli:
         satirlar_key = f"yu_renk_sira_{yv}"
         sira = st.session_state.setdefault(satirlar_key, [0, 1])
         st.caption("Renk ve adet")
@@ -252,14 +275,14 @@ with tab_yeni:
             kritik = adet_girisi("Kritik seviye", key=f"yu_kritik_{yv}",
                                  yardim="Stok bu sayıya veya altına düşünce uyarı verilir. "
                                         "0 = uyarı yok.")
-    if st.button("Ürünü kaydet", type="primary", key=f"yu_kaydet_{yv}"):
+    if st.button("Hizmeti kaydet" if hizmet else "Ürünü kaydet", type="primary", key=f"yu_kaydet_{yv}"):
         def _ekle():
             vid = stok.urun_ekle_tam(R, K, ad=ad, alis_fiyat=alis, satis_fiyat=satis,
                                      kritik_seviye=kritik, acilis_stogu=acilis,
-                                     renkler=renkler)
+                                     renkler=renkler, hizmet=hizmet)
             st.session_state["yu_surum"] = yv + 1   # başarıda kutular boşalır
             return vid
-        kaydet("urun_ekle", _ekle, basari=f"Ürün eklendi: {ad.strip()}",
+        kaydet("urun_ekle", _ekle, basari=f"{'Hizmet' if hizmet else 'Ürün'} eklendi: {ad.strip()}",
                imza=(ad.strip().casefold(),))
 
 
@@ -278,16 +301,22 @@ with tab_duzenle:
         v = kalem[vid]
         u = urun_kayitlari.get(v.urun_id, {})
         with st.form(f"urun_duzenle_{vid}"):
-            yeni_ad = st.text_input("Ürün adı *", value=v.urun_ad)
-            c1, c2 = st.columns(2)
-            yeni_renk = c1.text_input("Renk", value=v.renk)
-            yeni_ebat = c2.text_input("Ebat", value=v.ebat)
+            yeni_ad = st.text_input("Hizmet adı *" if v.hizmet else "Ürün adı *", value=v.urun_ad)
+            yeni_renk, yeni_ebat, yeni_kritik = v.renk, v.ebat, v.kritik_seviye
+            if not v.hizmet:
+                c1, c2 = st.columns(2)
+                yeni_renk = c1.text_input("Renk", value=v.renk)
+                yeni_ebat = c2.text_input("Ebat", value=v.ebat)
             c3, c4 = st.columns(2)
             with c3:
-                yeni_alis = tutar_girisi("Alış fiyatı", key=f"d_alis_{vid}", deger=v.alis_fiyat)
+                yeni_alis = tutar_girisi("Bize maliyeti" if v.hizmet else "Alış fiyatı",
+                                         key=f"d_alis_{vid}", deger=v.alis_fiyat,
+                                         yardim=HIZMET_MALIYET_NOTU if v.hizmet else None)
             with c4:
                 yeni_satis = tutar_girisi("Satış fiyatı", key=f"d_satis_{vid}", deger=v.satis_fiyat)
-            yeni_kritik = adet_girisi("Kritik seviye", key=f"d_kritik_{vid}", deger=v.kritik_seviye)
+            if not v.hizmet:
+                yeni_kritik = adet_girisi("Kritik seviye", key=f"d_kritik_{vid}",
+                                          deger=v.kritik_seviye)
             yeni_kat = st.text_input("Kategori", value=v.kategori)
             yeni_acik = st.text_area("Açıklama", value=str(u.get("aciklama", "")), height=80)
             if st.form_submit_button("Değişiklikleri kaydet", type="primary"):
@@ -298,7 +327,8 @@ with tab_duzenle:
                                                  satis_fiyat=yeni_satis,
                                                  kritik_seviye=yeni_kritik),
                        basari="Ürün güncellendi.")
-        st.caption(f"Depoda: {v.stok} adet. Stok satış, alış ve devirle değişir.")
+        st.caption("Hizmetin stoğu yoktur." if v.hizmet else
+                   f"Depoda: {v.stok} adet. Stok satış, alış ve devirle değişir.")
         b1, b2 = st.columns(2)
         if b1.button("⏸ Pasifleştir" if v.aktif else "▶ Aktifleştir", key=f"urun_aktif_{vid}",
                      width="stretch",
@@ -308,96 +338,98 @@ with tab_duzenle:
         with b2:
             with st.popover("🗑 Ürünü sil", key=f"urun_sil_kutu_{vid}", width="stretch"):
                 st.markdown(f"**{ad_yaz(v)}** silinsin mi?")
-                st.caption(f"Stoktaki {v.stok} adet de listeden kalkar. " + SIL_NOTU)
+                st.caption(("" if v.hizmet else f"Stoktaki {v.stok} adet de listeden kalkar. ")
+                           + SIL_NOTU)
                 if st.button("Evet, sil", type="primary", key=f"urun_sil_{vid}"):
                     kaydet("urun_sil", lambda: _sil([vid]), basari=f"Ürün silindi: {ad_yaz(v)}")
 
-        # Aynı ürüne yeni renk/döşeme: fiyatlar ve kritik seviye bu kalemden alınır
-        kardes = [x for x in kalemler if x.urun_id == v.urun_id]
-        with st.expander("🎨 Bu ürüne renk ekle"):
-            st.caption("Mevcut renkler: " + (" · ".join(f"{x.renk or '(renksiz)'} {x.stok}"
-                                                       for x in kardes)))
-            rv = st.session_state.setdefault("yr_surum", 0)
-            r1, r2 = st.columns([3, 2])
-            yr_ad = r1.text_input("Renk *", key=f"yr_ad_{vid}_{rv}",
-                                  placeholder="ör. Kırmızı")
-            with r2:
-                yr_adet = adet_girisi("Adet", key=f"yr_adet_{vid}_{rv}")
-            st.caption(f"Fiyatlar {ad_yaz(v)} ile aynı olur: alış {tl(v.alis_fiyat)}, "
-                       f"satış {tl(v.satis_fiyat)}.")
-            if st.button("➕ Renk ekle", key=f"yr_ekle_{vid}_{rv}", disabled=not v.aktif):
-                def _renk_ekle():
-                    if not yr_ad.strip():
-                        raise IsKuraliHatasi("Renk adını yazın.")
-                    yeni = stok.varyant_ekle(R, K, urun_id=v.urun_id, renk=yr_ad, ebat=v.ebat,
-                                             alis_fiyat=v.alis_fiyat, satis_fiyat=v.satis_fiyat,
-                                             kritik_seviye=v.kritik_seviye, acilis_stogu=yr_adet)
-                    st.session_state["yr_surum"] = rv + 1
-                    return yeni
-                kaydet("renk_ekle", _renk_ekle,
-                       basari=f"{v.urun_ad}: {yr_ad.strip()} eklendi ({yr_adet} adet).")
+        if not v.hizmet:   # hizmetin rengi ve parçası olmaz
+            # Aynı ürüne yeni renk/döşeme: fiyatlar ve kritik seviye bu kalemden alınır
+            kardes = [x for x in kalemler if x.urun_id == v.urun_id]
+            with st.expander("🎨 Bu ürüne renk ekle"):
+                st.caption("Mevcut renkler: " + (" · ".join(f"{x.renk or '(renksiz)'} {x.stok}"
+                                                           for x in kardes)))
+                rv = st.session_state.setdefault("yr_surum", 0)
+                r1, r2 = st.columns([3, 2])
+                yr_ad = r1.text_input("Renk *", key=f"yr_ad_{vid}_{rv}",
+                                      placeholder="ör. Kırmızı")
+                with r2:
+                    yr_adet = adet_girisi("Adet", key=f"yr_adet_{vid}_{rv}")
+                st.caption(f"Fiyatlar {ad_yaz(v)} ile aynı olur: alış {tl(v.alis_fiyat)}, "
+                           f"satış {tl(v.satis_fiyat)}.")
+                if st.button("➕ Renk ekle", key=f"yr_ekle_{vid}_{rv}", disabled=not v.aktif):
+                    def _renk_ekle():
+                        if not yr_ad.strip():
+                            raise IsKuraliHatasi("Renk adını yazın.")
+                        yeni = stok.varyant_ekle(R, K, urun_id=v.urun_id, renk=yr_ad, ebat=v.ebat,
+                                                 alis_fiyat=v.alis_fiyat, satis_fiyat=v.satis_fiyat,
+                                                 kritik_seviye=v.kritik_seviye, acilis_stogu=yr_adet)
+                        st.session_state["yr_surum"] = rv + 1
+                        return yeni
+                    kaydet("renk_ekle", _renk_ekle,
+                           basari=f"{v.urun_ad}: {yr_ad.strip()} eklendi ({yr_adet} adet).")
 
-        # Birlikte düşen parça (ör. sandalye → 4 bacak): satışta stoktan düşer, fişte yazmaz
-        bagli = parca.baglar(R, v.urun_id)
-        with st.expander("🔗 Birlikte düşen parça" + (f" ({len(bagli)})" if bagli else ""),
-                         expanded=bool(bagli)):
-            st.caption(f"{v.urun_ad} satılınca bu parça da stoktan düşer; müşterinin fişinde "
-                       "ve ekstresinde görünmez. Tüm renkler için geçerlidir. Birden çok eklerseniz satışta "
-                       "hangisi olduğunu seçersiniz.")
-            for b in bagli:
-                with st.container(key=f"yurenk_parca_{b.parca_id}"):
-                    p1, p2 = st.columns([6, 1], vertical_alignment="center")
-                    p1.markdown(f"**{b.parca_ad}** · 1 üründe {b.adet} {'takım' if b.takim else 'adet'}")
-                    if p2.button("✕", key=f"parca_sil_{b.parca_id}", help="Kaldır"):
-                        kaydet("parca_kaldir", lambda b=b: parca.parca_kaldir(R, K, b.parca_id),
-                               basari=f"{b.parca_ad} kaldırıldı.")
-            secili = parca.secenekler(R).get(v.urun_id, [])
-            if secili:   # kâr hesabında kullanılacak maliyet: ürün + parça
-                with st.container(border=True):
-                    st.markdown("**1 adet satılınca maliyet**")
-                    gorulen = set()
-                    for o in secili:
-                        anahtar = (o.varyant.urun_id, o.varyant.alis_fiyat)
-                        if anahtar in gorulen:
-                            continue   # aynı fiyatlı renkler tek satır
-                        gorulen.add(anahtar)
-                        renkler = [x.varyant.renk for x in secili if x.varyant.renk and
-                                   (x.varyant.urun_id, x.varyant.alis_fiyat) == anahtar]
-                        ad = o.varyant.urun_ad + (f" ({', '.join(renkler)})" if renkler else "")
-                        if o.varyant.alis_fiyat:
-                            st.markdown(
-                                f"{ad}  \n{tl(v.alis_fiyat)} + {o.adet} × "
-                                f"{tl(o.varyant.alis_fiyat)} = **{tl(v.alis_fiyat + o.maliyet)}**")
-                        else:
-                            st.markdown(f"{ad}  \n:orange[Alış fiyatı girilmemiş; maliyet "
-                                        f"{tl(v.alis_fiyat)} sayılır.]")
-                    st.caption(f"{v.urun_ad} alış fiyatı parçasız hali olmalı; yoksa parça "
-                               "iki kez sayılır.")
-            pmap = {uid: str(x["ad"]) for uid, x in urun_kayitlari.items() if uid != v.urun_id}
-            pv = st.session_state.setdefault("parca_surum", 0)
-            p_urun = st.selectbox("Parça", list(pmap), index=None, format_func=pmap.get,
-                                  key=f"parca_urun_{v.urun_id}_{pv}",
-                                  placeholder="Stoktan parça seçin…")
-            if p_urun and parca.takim_mi(pmap[p_urun], v.urun_ad):
-                st.caption("Masa ayağı takım sayılır: 1 masa = 1 takım.")
-                p_adet = 1
-            else:
-                p_adet = adet_girisi("1 üründe kaç adet", key=f"parca_adet_{v.urun_id}_{pv}",
-                                     deger=1, en_az=1)
-            if st.button("➕ Parçayı bağla", key=f"parca_ekle_{v.urun_id}", disabled=not p_urun):
-                def _bagla():
-                    parca.parca_bagla(R, K, urun_id=v.urun_id, parca_urun_id=p_urun, adet=p_adet)
-                    st.session_state["parca_surum"] = pv + 1
-                kaydet("parca_bagla", _bagla, basari=f"{pmap.get(p_urun)} bağlandı.")
+            # Birlikte düşen parça (ör. sandalye → 4 bacak): satışta stoktan düşer, fişte yazmaz
+            bagli = parca.baglar(R, v.urun_id)
+            with st.expander("🔗 Birlikte düşen parça" + (f" ({len(bagli)})" if bagli else ""),
+                             expanded=bool(bagli)):
+                st.caption(f"{v.urun_ad} satılınca bu parça da stoktan düşer; müşterinin fişinde "
+                           "ve ekstresinde görünmez. Tüm renkler için geçerlidir. Birden çok eklerseniz satışta "
+                           "hangisi olduğunu seçersiniz.")
+                for b in bagli:
+                    with st.container(key=f"yurenk_parca_{b.parca_id}"):
+                        p1, p2 = st.columns([6, 1], vertical_alignment="center")
+                        p1.markdown(f"**{b.parca_ad}** · 1 üründe {b.adet} {'takım' if b.takim else 'adet'}")
+                        if p2.button("✕", key=f"parca_sil_{b.parca_id}", help="Kaldır"):
+                            kaydet("parca_kaldir", lambda b=b: parca.parca_kaldir(R, K, b.parca_id),
+                                   basari=f"{b.parca_ad} kaldırıldı.")
+                secili = parca.secenekler(R).get(v.urun_id, [])
+                if secili:   # kâr hesabında kullanılacak maliyet: ürün + parça
+                    with st.container(border=True):
+                        st.markdown("**1 adet satılınca maliyet**")
+                        gorulen = set()
+                        for o in secili:
+                            anahtar = (o.varyant.urun_id, o.varyant.alis_fiyat)
+                            if anahtar in gorulen:
+                                continue   # aynı fiyatlı renkler tek satır
+                            gorulen.add(anahtar)
+                            renkler = [x.varyant.renk for x in secili if x.varyant.renk and
+                                       (x.varyant.urun_id, x.varyant.alis_fiyat) == anahtar]
+                            ad = o.varyant.urun_ad + (f" ({', '.join(renkler)})" if renkler else "")
+                            if o.varyant.alis_fiyat:
+                                st.markdown(
+                                    f"{ad}  \n{tl(v.alis_fiyat)} + {o.adet} × "
+                                    f"{tl(o.varyant.alis_fiyat)} = **{tl(v.alis_fiyat + o.maliyet)}**")
+                            else:
+                                st.markdown(f"{ad}  \n:orange[Alış fiyatı girilmemiş; maliyet "
+                                            f"{tl(v.alis_fiyat)} sayılır.]")
+                        st.caption(f"{v.urun_ad} alış fiyatı parçasız hali olmalı; yoksa parça "
+                                   "iki kez sayılır.")
+                pmap = {x.urun_id: x.urun_ad for x in stoklu.values() if x.urun_id != v.urun_id}
+                pv = st.session_state.setdefault("parca_surum", 0)
+                p_urun = st.selectbox("Parça", list(pmap), index=None, format_func=pmap.get,
+                                      key=f"parca_urun_{v.urun_id}_{pv}",
+                                      placeholder="Stoktan parça seçin…")
+                if p_urun and parca.takim_mi(pmap[p_urun], v.urun_ad):
+                    st.caption("Masa ayağı takım sayılır: 1 masa = 1 takım.")
+                    p_adet = 1
+                else:
+                    p_adet = adet_girisi("1 üründe kaç adet", key=f"parca_adet_{v.urun_id}_{pv}",
+                                         deger=1, en_az=1)
+                if st.button("➕ Parçayı bağla", key=f"parca_ekle_{v.urun_id}", disabled=not p_urun):
+                    def _bagla():
+                        parca.parca_bagla(R, K, urun_id=v.urun_id, parca_urun_id=p_urun, adet=p_adet)
+                        st.session_state["parca_surum"] = pv + 1
+                    kaydet("parca_bagla", _bagla, basari=f"{pmap.get(p_urun)} bağlandı.")
 
 # ---------------------------------------------------------------------------
 # Hareketler: bir ürünün giriş/çıkış geçmişi
 # ---------------------------------------------------------------------------
 with tab_hareket:
-    if not kalemler:
+    if not stoklu:
         st.info("Henüz ürün yok.")
     else:
-        hmap = kalem
+        hmap = stoklu
         hid = st.selectbox("Ürün", list(hmap), index=None, key="hareket_varyant",
                            placeholder="Geçmişini görmek istediğiniz ürünü seçin…",
                            format_func=lambda i: hmap[i].etiket + ("" if hmap[i].aktif else " (pasif)"))
@@ -420,10 +452,10 @@ with tab_hareket:
 # Ekstre (cari ekstresi gibi): ürün seç → giren/çıkan, yürüyen kalan, güncel stok, PDF
 # ---------------------------------------------------------------------------
 with tab_ekstre:
-    if not kalemler:
+    if not stoklu:
         st.info("Henüz ürün yok.")
     else:
-        emap = kalem
+        emap = stoklu
         eid = st.selectbox("Ürün", list(emap), key="stok_ekstre_urun",
                            format_func=lambda i: emap[i].etiket
                            + ("" if emap[i].aktif else " (pasif)"))

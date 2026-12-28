@@ -64,7 +64,7 @@ SIFIR = Decimal("0.00")
 # Yazma sırası (atomik yazımda yalnızca okunabilirlik için): önce işlem başlığı,
 # sonra bağlı kayıtlar, en son log.
 _YAZMA_SIRASI = (
-    schema.ISLEMLER, schema.ISLEM_SATIRLARI, schema.STOK_HAREKETLERI,
+    schema.ISLEMLER, schema.SATIS_PAKETLERI, schema.ISLEM_SATIRLARI, schema.STOK_HAREKETLERI,
     schema.KASA_HAREKETLERI, schema.KART_HAREKETLERI, schema.CARI_HAREKETLERI, schema.TAKSITLER,
     schema.TAHSILAT_DAGITIMLARI, schema.TESLIMATLAR,
     schema.SIPARISLER, schema.SIPARIS_SATIRLARI, schema.SIPARIS_TESLIMLERI,
@@ -187,6 +187,7 @@ class SatirGirdisi:
     birim_fiyat: Decimal
     parca_id: str = ""   # birlikte düşen parçanın varyantı (services/parca.py); boş = yok
     parca_adet: int = 0  # 1 üründe kaç parça; 0 = üründeki kayıtlı adet
+    satis_paket_id: str = ""  # satır bir paketin içindeyse (services/paket.py)
 
     @property
     def tutar(self) -> Decimal:
@@ -199,7 +200,8 @@ def satirlari_coz(satirlar, *, fiyat_sifir_olabilir: bool) -> list[SatirGirdisi]
     for i, s in enumerate(satirlar or [], start=1):
         if isinstance(s, SatirGirdisi):
             s = {"varyant_id": s.varyant_id, "adet": s.adet, "birim_fiyat": s.birim_fiyat,
-                 "parca_id": s.parca_id, "parca_adet": s.parca_adet}
+                 "parca_id": s.parca_id, "parca_adet": s.parca_adet,
+                 "satis_paket_id": s.satis_paket_id}
         vid = metin(s.get("varyant_id"))
         if not vid:
             raise IsKuraliHatasi(f"{i}. satırda ürün seçilmedi.")
@@ -210,6 +212,7 @@ def satirlari_coz(satirlar, *, fiyat_sifir_olabilir: bool) -> list[SatirGirdisi]
                               sifir_olabilir=fiyat_sifir_olabilir),
             parca_id=metin(s.get("parca_id")),
             parca_adet=tamsayi(s.get("parca_adet") or 0, f"{i}. satırın ayak adedi", en_az=0),
+            satis_paket_id=metin(s.get("satis_paket_id")),
         ))
     if not sonuc:
         raise IsKuraliHatasi("En az bir ürün satırı girin.")

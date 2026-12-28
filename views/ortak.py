@@ -215,6 +215,10 @@ _STIL = """
 [class*="st-key-alt_cubuk"] [data-testid="stColumn"] { min-width: 0 !important; }
 [class*="st-key-skart_"] button[kind="secondary"],
 [class*="st-key-cari_kaldir_"] button { color: #c0392b; }
+/* Dar sütundaki ✕ düğmesinin yazısı kenar boşluğuna sığmayıp kaybolmasın */
+[class*="st-key-skart_"] button[kind="secondary"],
+[class*="st-key-yurenk_"] button[kind="secondary"] { padding-left: 0; padding-right: 0;
+  min-width: 2.2rem; }
 /* Satış/alış özet kutusu */
 [class*="st-key-ozet_"] { background: #fdf8ee; }
 /* Fatura türü 2×2: Satış / Alış, altında Satış iade / Alış iade */
@@ -401,7 +405,7 @@ def stil_yukle() -> None:
 # ---------------------------------------------------------------------------
 # Kalıcı form durumu (adımlı satış vb.)
 # ---------------------------------------------------------------------------
-KALICI_ONEKLER = ("sat_",)
+KALICI_ONEKLER = ("sat_", "pk_")   # satış; Stok > Paketler
 
 
 def kalici_durumu_koru() -> None:

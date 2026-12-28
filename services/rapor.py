@@ -351,15 +351,16 @@ class CokSatan:
 
 def en_cok_satanlar(repo: Repo, baslangic: date | None = None, bitis: date | None = None,
                     limit: int = 10) -> list[CokSatan]:
-    """Adede göre (eşitlikte ciroya göre) en çok satan varyantlar."""
+    """Adede göre (eşitlikte ciroya göre) en çok satan varyantlar (hizmetler sayılmaz)."""
     isaret = {str(i["islem_id"]): 1 for i in _gecerli_islemler(repo, "SATIS", baslangic, bitis)}
     isaret.update({str(i["islem_id"]): -1
                    for i in _gecerli_islemler(repo, "SATIS_IADE", baslangic, bitis)})
     varyantlar = {str(v["varyant_id"]): v for v in repo.read(schema.VARYANTLAR)}
     urunler = {str(u["urun_id"]): metin(u["ad"]) for u in repo.read(schema.URUNLER)}
+    hizmetler = {v.varyant_id for v in stok.varyant_listesi(repo) if v.hizmet}
     toplam: dict[str, list] = defaultdict(lambda: [0, SIFIR, SIFIR])
     for s in repo.read(schema.ISLEM_SATIRLARI):
-        if str(s["islem_id"]) not in isaret:
+        if str(s["islem_id"]) not in isaret or str(s["varyant_id"]) in hizmetler:
             continue
         adet = isaret[str(s["islem_id"])] * int(float(s["adet"] or 0))
         t = toplam[str(s["varyant_id"])]
@@ -687,8 +688,8 @@ def yil_sonu_devri(repo: Repo, yil: int, *, bugun: date | None = None) -> YilSon
 # Stok raporu (Stok > Rapor): model model kalan adet, renk dağılımı ve durum
 # ---------------------------------------------------------------------------
 STOK_GRUPLARI = ("Koltuk", "Yatak odası", "Masalar", "Sandalyeler", "Sehpalar", "TV ünitesi",
-                 "Dolap, konsol", "Aydınlatma", "Halı, perde, tekstil", "Beyaz eşya, elektronik",
-                 "Ayaklar", "Diğer")
+                 "Dolap, konsol", "Beyaz eşya, elektronik", "Halı, perde, tekstil", "Aydınlatma",
+                 "Aksesuar, dekor", "Ayaklar", "Diğer")
 AZALIYOR_KATI = 2   # stok, kritik seviyenin 2 katına inince "azalıyor"
 
 
@@ -724,7 +725,8 @@ def stok_raporu(repo: Repo) -> list[ModelStogu]:
     ayaklar = {o.varyant.urun_id: o.takim for o in parca.ayaklar(repo)}
     urunler: dict[str, list] = defaultdict(list)
     for v in stok.varyant_listesi(repo, sadece_aktif=True):
-        urunler[v.urun_id].append(v)
+        if not v.hizmet:
+            urunler[v.urun_id].append(v)
     sonuc = []
     for uid, g in urunler.items():
         grup = "Ayaklar" if uid in ayaklar else stok.urun_grubu(g[0].urun_ad)

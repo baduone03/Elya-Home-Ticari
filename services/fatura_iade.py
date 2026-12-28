@@ -59,11 +59,12 @@ def _paket(repo: Repo, kullanici: str, *, tip: str, cari: dict, girdiler, varyan
             "birim_maliyet": (varyantlar[s.varyant_id].alis_fiyat + ek if satis_iade
                               else s.birim_fiyat),
         })
-        p.ekle(schema.STOK_HAREKETLERI, {
-            "hareket_id": yeni_id("stok_hareket"), "tarih": tarih,
-            "varyant_id": s.varyant_id, "miktar": s.adet if satis_iade else -s.adet,
-            "islem_id": islem_id, "tip": tip,
-        })
+        if not varyantlar[s.varyant_id].hizmet:
+            p.ekle(schema.STOK_HAREKETLERI, {
+                "hareket_id": yeni_id("stok_hareket"), "tarih": tarih,
+                "varyant_id": s.varyant_id, "miktar": s.adet if satis_iade else -s.adet,
+                "islem_id": islem_id, "tip": tip,
+            })
     if satis_iade:   # ürünle birlikte satılan parça da depoya döner
         parca.hareketleri_ekle(repo, p, girdiler, yon=1, tarih=tarih, islem_id=islem_id)
     if toplam > 0:
@@ -103,6 +104,8 @@ def alis_iade(repo: Repo, kullanici: str, *, cari_id: str, satirlar, aciklama: s
     girdiler = satirlari_coz(satirlar, fiyat_sifir_olabilir=True)
     varyantlar = satis.stok_kontrolu(repo, girdiler, eksi_stok_izni=eksi_stok_izni,
                                      pasif_serbest=True)
+    for s in girdiler:
+        stok.hizmet_engeli(varyantlar[s.varyant_id])
     _paket(repo, kullanici, tip="ALIS_IADE", cari=tedarikci, girdiler=girdiler,
            varyantlar=varyantlar, aciklama=aciklama, zaman=zaman, islem_id=islem_id).yaz(repo)
     return islem_id

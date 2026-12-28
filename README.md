@@ -4,6 +4,9 @@ Elya Home için web tabanlı ön muhasebe + stok + taksit takip programı
 (Streamlit + Google Sheets). Satış, alış, tahsilat, ödeme ve gider tek ekrandan girilir;
 stok, kasa, cari bakiyeler ve taksitler otomatik güncellenir.
 
+Hazır paket (ör. 1+1 daire paketi) tek fiyatla satılır: içindeki her ürün stoktan ayrı düşer,
+fişte paket tek kalem ve altında içindekiler olarak yazar. Paketler **Stok > Paketler**'de tanımlanır.
+
 - **Yasal fatura kesmez**; fatura GİB portalından ayrıca kesilir.
 - Maliyet: sıfır (Streamlit Community Cloud + Google Sheets, ücretsiz katmanlar).
 - **İlk kurulum için adım adım kılavuz: [`KURULUM.md`](KURULUM.md)** (yalnızca tarayıcı yeterli).

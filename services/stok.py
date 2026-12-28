@@ -56,16 +56,21 @@ class VaryantSatiri:
     stok: int
     aktif: bool  # varyant ve ürün birlikte aktif mi
     silindi: bool = False  # ürünü ya da kendisi silinmiş (listelerde gösterilmez; geçmiş kayıtlarda ad için durur)
+    hizmet: bool = False   # stoğu olmayan hizmet (temizlik, kurulum…)
 
     @property
     def kritik(self) -> bool:
-        return kritik_mi(self.stok, self.kritik_seviye)
+        return not self.hizmet and kritik_mi(self.stok, self.kritik_seviye)
+
+    @property
+    def ad(self) -> str:
+        """'Ürün – Renk – Ebat' (stok adedi olmadan)."""
+        return " – ".join(p for p in (self.urun_ad, self.renk, self.ebat) if p)
 
     @property
     def etiket(self) -> str:
-        """Seçim kutuları için: 'Ürün – Renk – Ebat (Stok: N)'."""
-        parcalar = [self.urun_ad] + [p for p in (self.renk, self.ebat) if p]
-        return f"{' – '.join(parcalar)} (Stok: {self.stok})"
+        """Seçim kutuları için: 'Ürün – Renk – Ebat (Stok: N)'; hizmette '(Hizmet)'."""
+        return f"{self.ad} ({'Hizmet' if self.hizmet else f'Stok: {self.stok}'})"
 
 
 SILINDI = -1   # urunler.aktif: 1 aktif, 0 pasif, -1 silindi (kayıt tabloda kalır)
@@ -103,11 +108,18 @@ def varyant_listesi(repo: Repo, *, sadece_aktif: bool = False) -> list[VaryantSa
             stok=stoklar.get(str(v["varyant_id"]), 0),
             aktif=aktif_mi(v["aktif"]) and aktif_mi(u.get("aktif", 0)),
             silindi=silindi_mi(u.get("aktif", 0)) or silindi_mi(v["aktif"]),
+            hizmet=metin(u.get("tur")) == schema.HIZMET,
         )
         if satir.aktif or not sadece_aktif:
             sonuc.append(satir)
     sonuc.sort(key=lambda s: (s.urun_ad.casefold(), s.renk.casefold(), s.ebat.casefold()))
     return sonuc
+
+
+def hizmet_engeli(v: VaryantSatiri) -> None:
+    """Hizmetin stoğu yoktur: alış, iade, sayım ve depo hareketine giremez."""
+    if v.hizmet:
+        raise IsKuraliHatasi(f"{v.urun_ad} bir hizmet; stoğu yoktur. Ödemesini Gider olarak girin.")
 
 
 def kritik_varyantlar(repo: Repo) -> list[VaryantSatiri]:
@@ -223,19 +235,24 @@ def _urun_etiketi(ad: str, renk: str, ebat: str) -> str:
 def urun_ekle_tam(repo: Repo, kullanici: str, *, ad: str, kategori: str = "",
                   aciklama: str = "", renk: str = "", ebat: str = "", alis_fiyat=0,
                   satis_fiyat=0, kritik_seviye=0, acilis_stogu=0,
-                  renkler=None) -> str:
+                  renkler=None, hizmet: bool = False) -> str:
     """Ürünü renk, ebat, fiyatlar ve açılış stoğuyla TEK atomik yazımda açar; satışa hazırdır.
 
     Aynı adla farklı renk/ebatta ürün açılabilir; ad + renk + ebat üçü aynıysa engellenir.
     `renkler` = [(renk/döşeme, adet), …] verilirse tek ürün kaydının altında her renk ayrı
     kalem (varyant) olarak açılır: fiyatlar ve kritik seviye ortaktır, her rengin kendi
     açılış stoğu vardır (`renk` ve `acilis_stogu` kullanılmaz).
+    `hizmet`: stoğu olmayan kalem (temizlik, kurulum…); yalnızca ad ve fiyatları vardır,
+    alış fiyatı işletmeye maliyetidir.
     Dönüş: satış/alışta kullanılan kimlik (varyant_id; renkli üründe ilk rengin)."""
     ad = zorunlu(ad, "Ürün adı")
     ebat = metin(ebat)
     alis = _fiyat(alis_fiyat, "Alış fiyatı")
     satis = _fiyat(satis_fiyat, "Satış fiyatı")
     kritik = tamsayi(kritik_seviye, "Kritik seviye", en_az=0)
+    if hizmet and (renkler is not None or metin(renk) or ebat or kritik
+                   or tamsayi(acilis_stogu, "Açılış stoğu")):
+        raise IsKuraliHatasi("Hizmetin rengi, ebadı ve stoğu olmaz.")
     if renkler is None:
         kalemler = [(metin(renk), tamsayi(acilis_stogu, "Açılış stoğu", en_az=0))]
     else:
@@ -262,6 +279,7 @@ def urun_ekle_tam(repo: Repo, kullanici: str, *, ad: str, kategori: str = "",
     p.ekle(schema.URUNLER, {
         "urun_id": urun_id, "ad": ad, "kategori": metin(kategori),
         "aciklama": metin(aciklama), "aktif": 1, "olusturma": zaman,
+        "tur": schema.HIZMET if hizmet else "",
     })
     ilk = ""
     for renk_, acilis in kalemler:
@@ -360,6 +378,8 @@ def varyant_ekle(repo: Repo, kullanici: str, *, urun_id: str, renk: str = "",
     urun = _urun_bul(repo, urun_id)
     if not aktif_mi(urun["aktif"]):
         raise IsKuraliHatasi("Pasif ürüne varyant eklenemez.")
+    if metin(urun.get("tur")) == schema.HIZMET:
+        raise IsKuraliHatasi("Hizmetin rengi olmaz.")
     renk, ebat = metin(renk), metin(ebat)
     alis = _fiyat(alis_fiyat, "Alış fiyatı")
     satis = _fiyat(satis_fiyat, "Satış fiyatı")
@@ -426,6 +446,7 @@ def sayim_duzelt(repo: Repo, kullanici: str, *, varyant_id: str, sayilan,
     """
     aciklama = metin(aciklama)
     _varyant_bul(repo, varyant_id)
+    hizmet_engeli(next(v for v in varyant_listesi(repo) if v.varyant_id == varyant_id))
     sayilan = tamsayi(sayilan, "Sayılan adet", en_az=0)
     mevcut = stok_adedi(repo, varyant_id)
     fark = sayilan - mevcut
@@ -485,6 +506,7 @@ def _depo_hareketi(repo: Repo, kullanici: str, *, tip: str, sebep: str, satirlar
         vid = metin(s.get("varyant_id"))
         if vid not in vmap:
             raise IsKuraliHatasi(f"{i}. satır: ürün bulunamadı.")
+        hizmet_engeli(vmap[vid])
         toplu[vid] = toplu.get(vid, 0) + tamsayi(s.get("adet"), f"{i}. satır adedi", en_az=1)
         if fiyat_guncelle and metin(s.get("birim_fiyat")):
             fiyat = _fiyat(s.get("birim_fiyat"), f"{i}. satır alış fiyatı")
@@ -592,12 +614,13 @@ def toplu_sayim(repo: Repo, kullanici: str, *, sayimlar: dict, aciklama: str,
     Yalnızca farkı olanlar için hareket yazılır. [(varyant_id, eski, yeni)] döner."""
     aciklama = metin(aciklama)
     mevcut = stok_adetleri(repo)
-    vmap = {str(v["varyant_id"]) for v in repo.read(schema.VARYANTLAR)}
+    vmap = {v.varyant_id: v for v in varyant_listesi(repo)}
     degisen = []
     for vid, sayilan in (sayimlar or {}).items():
         vid = metin(vid)
         if vid not in vmap:
             raise IsKuraliHatasi("Sayımdaki bir ürün bulunamadı.")
+        hizmet_engeli(vmap[vid])
         yeni = tamsayi(sayilan, "Sayılan adet", en_az=0)
         eski = mevcut.get(vid, 0)
         if yeni != eski:
@@ -749,10 +772,16 @@ def urun_ekstresi(repo: Repo, varyant_id: str, baslangic=None, bitis=None) -> Ur
         raise IsKuraliHatasi("Ürün bulunamadı.")
     islemler = {str(i["islem_id"]): i for i in repo.read(schema.ISLEMLER)}
     cari_ad = {str(c["cari_id"]): metin(c["ad"]) for c in repo.read(schema.CARILER)}
-    birim: dict[str, Decimal] = {}
+    # Paketle satılan ürünün satır fiyatı paket fiyatından dağıtılmış paydır; yerine paketin
+    # adı yazılır
+    paket_ad = {str(p["satis_paket_id"]): metin(p["ad"])
+                for p in repo.read(schema.SATIS_PAKETLERI)}
+    birim: dict[str, str] = {}
     for r in repo.read(schema.ISLEM_SATIRLARI):
         if str(r["varyant_id"]) == vid:
-            birim.setdefault(str(r["islem_id"]), yuvarla(r["birim_fiyat"]))
+            pk = paket_ad.get(metin(r.get("satis_paket_id")))
+            birim.setdefault(str(r["islem_id"]),
+                             f"{pk} paketiyle" if pk else tl(r["birim_fiyat"]))
     hareketler = sorted(
         (h for h in repo.read(schema.STOK_HAREKETLERI) if str(h["varyant_id"]) == vid
          and not aktif_mi(islemler.get(str(h["islem_id"]), {}).get("iptal", 0))),
@@ -778,7 +807,7 @@ def urun_ekstresi(repo: Repo, varyant_id: str, baslangic=None, bitis=None) -> Ur
             if metin(h["tip"]) == schema.STOK_PARCA_TIPI:
                 parca.append("ürünle birlikte")
             elif iid in birim:
-                parca.append(f"{abs(miktar)} × {tl(birim[iid])}")
+                parca.append(f"{abs(miktar)} × {birim[iid]}")
             if acik:
                 parca.append(acik)
             aciklama = " · ".join(p for p in parca if p)
@@ -802,16 +831,19 @@ def urun_ekstresi(repo: Repo, varyant_id: str, baslangic=None, bitis=None) -> Ur
 _OLCU = re.compile(r"(\d+)\s*[x*×]\s*(\d+)")
 
 # Stok raporu grupları: ürünün adında geçen sözcüğe göre, İLK uyan geçerli. Sıra önemli:
-# "Masa lambası" aydınlatmadır, "TV sehpası" TV ünitesidir, "Yatak örtüsü" tekstildir.
+# "Masa lambası" aydınlatmadır, "TV sehpası" TV ünitesi ama "43 inç LED TV" elektroniktir,
+# "Yatak örtüsü" tekstil, "Masa saati" aksesuardır.
 URUN_GRUPLARI: tuple[tuple[str, re.Pattern], ...] = tuple((g, re.compile(d)) for g, d in (
     ("Aydınlatma", r"lamba|lambader|avize|abajur|aplik|sarkıt"),
-    ("Halı, perde, tekstil", r"halı|kilim|perde|stor\b|örtü|nevresim|yorgan|yastı[kğ]|kırlent|çarşaf"),
-    ("Beyaz eşya, elektronik", r"buzdolab|(çamaşır|bulaşık|kurutma) mak|fırın|ocak\b|davlumbaz|"
-                               r"süpürge|klima|televizyon"),
-    ("TV ünitesi", r"\btv\b|duvar ünitesi"),
-    ("Koltuk", r"koltu[kğ]|kanepe|berjer|çekyat|\bpuf\b|oturma (grubu|takımı)|köşe tak"),
+    ("Halı, perde, tekstil", r"halı|kilim|paspas|perde|stor\b|\bfon\b|\btül|örtü|nevresim|yorgan|"
+                             r"yastı[kğ]|kırlent|çarşaf"),
+    ("TV ünitesi", r"(\btv\b|televizyon).*(sehpa|ünite|konsol)|duvar ünitesi"),
+    ("Beyaz eşya, elektronik", r"buzdolab|(çamaşır|bulaşık|kurutma) mak|ankastre|fırın|ocak\b|"
+                               r"davlumbaz|aspiratör|mikrodalga|süpürge|klima|\btv\b|televizyon"),
+    ("Koltuk", r"koltu[kğ]|kanepe|berjer|çekyat|\bpuf\b|oturma (grubu|takımı)|köşe tak|^köşe$"),
     ("Yatak odası", r"yata[kğ]|\bbaza|karyola|ranza|gard[ıi]?rop|gard[ıi]?rob|şifonyer|komodin|"
-                    r"başlı[kğ]"),
+                    r"başlı[kğ]|(elbise|giysi) dola[pb]"),
+    ("Aksesuar, dekor", r"aksesuar|çiçek|çiçeğ|biblo|\btablo\b|\bsaat|vazo|\bayna|çerçeve|\bpanel"),
     ("Sehpalar", r"sehpa|zigon"),
     ("Sandalyeler", r"sandalye|tabure|\bbench\b"),
     ("Masalar", r"masa|yemek (odası|takımı)"),

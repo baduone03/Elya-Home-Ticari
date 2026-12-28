@@ -53,18 +53,22 @@ def test_model_cubugu_renk_durumlarina_bolunur(repo):
 
 
 @pytest.mark.parametrize("grup, adlar", [
-    ("Koltuk", ["Köşe Koltuk Takımı", "Berjer", "Çekyat", "Masaj koltuğu", "Üçlü kanepe", "Puf"]),
+    ("Koltuk", ["Köşe Koltuk Takımı", "Berjer", "Köşe", "Çekyat", "Masaj koltuğu", "Üçlü kanepe", "Puf"]),
     ("Yatak odası", ["160x200 baza", "Ortopedik yatak", "Yatak Odası Takımı", "Gardırop 3 kapılı",
-                     "Şifonyer", "KOMODİN", "Baza başlığı"]),
+                     "Şifonyer", "KOMODİN", "Baza başlığı", "3 Kapaklı Elbise Dolabı"]),
     ("Masalar", ["80x130 masa", "Yemek odası takımı", "Çalışma masası"]),
     ("Sandalyeler", ["Klasik sandalye", "Bar taburesi"]),
     ("Sehpalar", ["Orta sehpa", "ZİGON 3lü"]),
     ("TV ünitesi", ["TV Ünitesi", "TV sehpası"]),
     ("Dolap, konsol", ["Mutfak dolabı", "Kitaplık", "Dresuar", "Ayakkabılık"]),
     ("Aydınlatma", ["Masa lambası", "Lambader", "AVİZE"]),
-    ("Halı, perde, tekstil", ["Halı 80x150", "Yatak örtüsü", "Fon perde", "Yorgan"]),
-    ("Beyaz eşya, elektronik", ["Buzdolabı", "Çamaşır makinesi", "Televizyon 43"]),
-    ("Diğer", ["Duvar saati", "Mdf raf"])])
+    ("Halı, perde, tekstil", ["Halı 80x150", "Yatak örtüsü", "Fon perde", "Yorgan", "Fon tül",
+                             "Banyo paspas takımı"]),
+    ("Beyaz eşya, elektronik", ["Buzdolabı", "Çamaşır makinesi", "Televizyon 43", "43 inç LED TV",
+                               "Cam ankastre set"]),
+    ("Aksesuar, dekor", ["Duvar saati", "Masa saati", "Yapay çiçek", "Biblo", "Tablo",
+                         "Dekoratif panel"]),
+    ("Diğer", ["Mdf raf", "Tabloluk"])])
 def test_urun_adindan_grup(repo, grup, adlar):
     for ad in adlar:
         stok.urun_ekle_tam(repo, K, ad=ad, acilis_stogu=1)

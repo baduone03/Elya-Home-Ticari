@@ -19,7 +19,7 @@ def _aktifler() -> list:
 # kutulardan güncellenir.
 # ---------------------------------------------------------------------------
 def kisa_ad(v) -> str:
-    return " – ".join(p for p in (v.urun_ad, v.renk, v.ebat) if p)
+    return v.ad
 
 
 URUN_ONEK = "URUN:"   # seçim kutusunda renkli ürünün tek satırı (renk ayrıca seçilir)
@@ -133,16 +133,18 @@ def parca_uyarisi(satirlar: list[dict]) -> None:
 
 
 def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
-                parcali: str = "", fiyatsiz: bool = False) -> list[dict]:
+                parcali: str = "", fiyatsiz: bool = False,
+                hizmetli: bool = False, bos_not: bool = True) -> list[dict]:
     """Satış/alış faturası sepeti: her ürün bir kart (ad, depodaki adet, −/+ adet,
     birim fiyat, tutar, ✕). "Sepete ekle" düğmesi yoktur.
 
     parcali: "satis" / "iade" ise ürünle verilen ayak kartta seçilir.
-    fiyatsiz: yalnızca adet sorulur (açıktan giriş/çıkış)."""
+    fiyatsiz: yalnızca adet sorulur (açıktan giriş/çıkış).
+    hizmetli: stoksuz hizmetler de seçilebilir (yalnızca satış ve satış iadesi).
+    bos_not: sepet boşken bilgi yazılsın (satışta paket varsa sepet boş sayılmaz)."""
     satirlar: list[dict] = st.session_state.setdefault(skey, [])
-    aktifler = _aktifler()
-    vmap = {v.varyant_id: v for v in aktifler}
-    if not vmap:
+    aktifler = [v for v in _aktifler() if hizmetli or not v.hizmet]
+    if not aktifler:
         st.info("Aktif ürün yok. Önce Stok ekranından ürün ekleyin.")
         return []
     # Aynı ürünün birden çok rengi varsa seçim kutusunda ürün TEK satırdır
@@ -163,7 +165,7 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
     secim_key = f"{onek}urun_sec"
     st.session_state.setdefault(secim_key, None)
     st.selectbox("Ürün ekle", secenekler, index=None, key=secim_key,
-                 placeholder="🔍 Ürün ara ve dokun…",
+                 placeholder="🔍 Ürün ya da hizmet ara…" if hizmetli else "🔍 Ürün ara ve dokun…",
                  format_func=lambda i: etiketler.get(i, i),
                  on_change=_sepete_ekle, args=(skey, onek, fiyat_alani))
     renk_urun = st.session_state.get(f"{onek}renk_urun")
@@ -181,7 +183,8 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
                      format_func=lambda i: f"{gm[i].renk or '—'} ({gm[i].stok})",
                      on_change=_sepete_ekle, args=(skey, onek, fiyat_alani, rkey))
     if not satirlar:
-        st.caption("Sepet boş. Ürün seçtikçe burada kart olarak eklenir.")
+        if bos_not:
+            st.caption("Sepet boş. Ürün seçtikçe burada kart olarak eklenir.")
         return []
 
     tum = {v.varyant_id: v for v in stok.varyant_listesi(repo())}
@@ -211,14 +214,17 @@ def kart_sepeti(skey: str, onek: str, fiyat_alani: str, *, stok_uyarisi: bool,
             with d2:
                 fiyat = (Decimal(s["birim_fiyat"]) if fiyatsiz else
                          tutar_girisi(f"{ad} fiyatı", key=fiyat_key, gizli_etiket=True))
-            ust.markdown(f"**{ad}**  \n:gray[Depoda {v.stok if v else 0} adet]"
+            hizmet = bool(v and v.hizmet)
+            ust.markdown(f"**{ad}**  \n"
+                         + (":gray[Hizmet]" if hizmet else
+                            f":gray[Depoda {v.stok if v else 0} adet]")
                          + ("" if fiyatsiz else f" · **{tl(fiyat * adet)}**"))
             s["adet"], s["birim_fiyat"] = adet, str(fiyat)
-            if stok_uyarisi and v and adet > v.stok and not eksi_izni:
+            if stok_uyarisi and v and not hizmet and adet > v.stok and not eksi_izni:
                 st.warning(f"Yetersiz stok: depoda {v.stok} adet var.")
             s.pop("parca_id", None)
             s.pop("parca_adet", None)
-            if v and ayaklar and v.urun_id not in ayak_urunleri:   # ayağın kendisine sorulmaz
+            if v and not hizmet and ayaklar and v.urun_id not in ayak_urunleri:   # ayağın kendisine sorulmaz
                 _parca_sec(s, onek, v.urun_ad, adet, parcalar.get(v.urun_id, []), ayaklar,
                            parcali == "iade")
     return satirlar

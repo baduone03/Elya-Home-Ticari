@@ -73,6 +73,7 @@ def alis_paketi(repo: Repo, kullanici: str, *, cari_id: str, satirlar, pesin: bo
         v = varyantlar.get(s.varyant_id)
         if v is None:
             raise IsKuraliHatasi("Seçilen ürün bulunamadı.")
+        stok.hizmet_engeli(v)
         if not v.aktif:
             raise IsKuraliHatasi(f"{v.etiket} pasif; önce Stok ekranından aktifleştirin.")
 

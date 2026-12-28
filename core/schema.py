@@ -24,10 +24,14 @@ SIPARISLER = "siparisler"
 SIPARIS_SATIRLARI = "siparis_satirlari"
 SIPARIS_TESLIMLERI = "siparis_teslimleri"
 URUN_PARCALARI = "urun_parcalari"
+PAKETLER = "paketler"
+PAKET_KALEMLERI = "paket_kalemleri"
+SATIS_PAKETLERI = "satis_paketleri"
 LOG = "log"
 
 SEKMELER: dict[str, list[str]] = {
-    URUNLER: ["urun_id", "ad", "kategori", "aciklama", "aktif", "olusturma"],
+    # tur: boş = stoklu ürün, HIZMET = stoksuz hizmet (temizlik, kurulum…)
+    URUNLER: ["urun_id", "ad", "kategori", "aciklama", "aktif", "olusturma", "tur"],
     VARYANTLAR: [
         "varyant_id", "urun_id", "renk", "ebat",
         "alis_fiyat", "satis_fiyat", "kritik_seviye", "aktif",
@@ -43,6 +47,7 @@ SEKMELER: dict[str, list[str]] = {
     ],
     ISLEM_SATIRLARI: [
         "satir_id", "islem_id", "varyant_id", "adet", "birim_fiyat", "birim_maliyet",
+        "satis_paket_id",  # satır bir paketin içindeyse SATIS_PAKETLERI kaydı; yoksa boş
     ],
     STOK_HAREKETLERI: ["hareket_id", "tarih", "varyant_id", "miktar", "islem_id", "tip"],
     # banka_id: hesap BANKA ise hangi banka (sonradan eklendi; eski satırlarda boş).
@@ -84,6 +89,12 @@ SEKMELER: dict[str, list[str]] = {
     SIPARIS_TESLIMLERI: ["teslim_id", "tarih", "siparis_id", "satir_id", "adet", "islem_id"],
     # Birlikte düşen parça (ör. sandalye → 4 bacak): adet = 1 üründe kaç parça; aktif 1/0
     URUN_PARCALARI: ["parca_id", "urun_id", "parca_urun_id", "adet", "aktif"],
+    # Hazır paket (ör. 1+1 daire paketi): tek fiyat. aktif 1/0, -1 silindi
+    PAKETLER: ["paket_id", "ad", "fiyat", "aciklama", "aktif", "olusturma"],
+    # Paketin içindekiler; aynı `sira`daki ürünler birbirinin yerine seçilir (koltuk VEYA köşe)
+    PAKET_KALEMLERI: ["kalem_id", "paket_id", "sira", "urun_id", "adet", "aktif"],
+    # Bir satışta verilen paket: ad ve fiyat o günkü haliyle durur (fişte bu yazar)
+    SATIS_PAKETLERI: ["satis_paket_id", "islem_id", "paket_id", "ad", "adet", "fiyat"],
     LOG: ["zaman", "kullanici", "eylem", "kayit_id", "detay"],
 }
 
@@ -98,7 +109,7 @@ SAYISAL_KOLONLAR: set[str] = {
     "ara_toplam", "indirim", "toplam", "pesinat", "iptal",
     "adet", "birim_fiyat", "birim_maliyet", "miktar", "tutar",
     "borc", "alacak", "sira", "odenen", "montaj",
-    "limit", "kesim_gunu", "son_odeme_gunu",
+    "limit", "kesim_gunu", "son_odeme_gunu", "fiyat",
 }
 
 # Sabit değer kümeleri
@@ -118,6 +129,8 @@ ISLEM_TIP_ADLARI = {
 }
 # Birlikte düşen parçanın stok hareketi tipi (fişte/ekstrede kalem olarak görünmez)
 STOK_PARCA_TIPI = "PARCA"
+# urunler.tur: stoğu olmayan kalem (daire temizliği, kurulum…)
+HIZMET = "HIZMET"
 KASA_HESAPLARI = ("NAKIT", "BANKA", "POS")
 # CARI: tahsilat parası kasaya girmeden başka bir cariye aktarıldı (ör. müşterinin
 # parası doğrudan tedarikçiye). Kasa hareketi yazılmaz.

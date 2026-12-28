@@ -48,6 +48,9 @@ from views.ortak import (
     tutar_girisi,
     kutuya_git,
 )
+from views.paket import (
+    SAT_PAKET_SEC, eksik_urunler, paket_hazir, paket_sepeti, paket_toplami, paket_var_mi,
+)
 from views.sepet import kart_sepeti, kisa_ad, parca_eksik, parca_uyarisi, sepetten_cikar
 
 bekleyen_bildirimi_goster()
@@ -324,8 +327,12 @@ def urun_boslugu() -> None:
     st.html("<div style='height:62vh'></div>")
 
 
-def sayim_metni(satirlar: list[dict]) -> str:
-    return f"{len(satirlar)} ürün · {sum(int(s['adet']) for s in satirlar)} adet"
+def sayim_metni(satirlar: list[dict], paketler: list[dict] = ()) -> str:
+    n = sum(p["adet"] for p in paketler)
+    return " · ".join(x for x in (
+        f"{n} paket" if n else "",
+        f"{len(satirlar)} ürün · {sum(int(s['adet']) for s in satirlar)} adet"
+        if satirlar else "") if x)
 
 
 def satis_ekrani() -> None:
@@ -340,7 +347,8 @@ def satis_ekrani() -> None:
     if not mmap:
         st.info("Önce Cariler ekranından müşteri ekleyin.")
     musteri, degisiyor = cari_sec(
-        "Müşteri", mmap, "sat_musteri", "satis", "sat_urun_sec",
+        "Müşteri", mmap, "sat_musteri", "satis",
+        SAT_PAKET_SEC if paket_var_mi() else "sat_urun_sec",
         lambda b: ":gray[Şu anki {}:] **:orange[{}]**".format(*musteri_borc_metni(b)),
         "Satış için önce müşteriyi seçin; ardından ürünleri ekleyin.")
     if not musteri:
@@ -348,14 +356,20 @@ def satis_ekrani() -> None:
     onceki = cari.bakiye(R, musteri)
     ne, tutar = musteri_borc_metni(onceki)
 
-    # 2) Ürün kartları, özet, not
-    satirlar = kart_sepeti(SAT_SEPET, "sat_", "satis_fiyat", stok_uyarisi=True, parcali="satis")
-    if not satirlar:
+    # 2) Paket ve ürün kartları, özet, not
+    paketler = paket_sepeti()
+    satirlar = kart_sepeti(SAT_SEPET, "sat_", "satis_fiyat", stok_uyarisi=True, parcali="satis",
+                           hizmetli=True, bos_not=not paketler)
+    dolu = bool(satirlar or paketler)
+    if not dolu:
         urun_boslugu()
     parca_uyarisi(satirlar)
-    toplam = ara_toplam(satirlar) if satirlar else None
+    eksik_urunler(paketler, satirlar)
+    toplam = (ara_toplam(satirlar) if satirlar else Decimal(0)) if dolu else None
+    if toplam is not None:
+        toplam += paket_toplami(paketler)
     odeme_sekli = None
-    if satirlar:
+    if dolu:
         sekiller = schema.FIS_ODEME_SEKILLERI
         st.session_state.setdefault("sat_odeme_sekli", None)
         odeme_sekli = st.selectbox(
@@ -363,19 +377,19 @@ def satis_ekrani() -> None:
             placeholder="Ödeme şeklini seçin…", format_func=lambda k: sekiller.get(k, str(k)),
             help="Fişte yazar. Kasaya ya da bankaya para girmez; satış müşterinin borcuna "
                  "eklenir. Para gelince Tahsilat ekranından girin.")
-    if satirlar and toplam is not None:
-        adet = sum(int(s["adet"]) for s in satirlar)
+    if toplam is not None:
         sonra = onceki + toplam
         ne2, tutar2 = musteri_borc_metni(sonra)
-        ozet_kutusu([(f"Bu satış ({adet} adet)", tl(toplam)), (f"Önceki {ne}", tutar)],
+        ozet_kutusu([(f"Bu satış ({sayim_metni(satirlar, paketler)})", tl(toplam)),
+                     (f"Önceki {ne}", tutar)],
                     (f"Satıştan sonra {ne2}", tutar2), "ozet_satis")
-    if satirlar:
+    if dolu:
         st.session_state.setdefault("sat_aciklama", "")
         with st.expander("📝 Not ekle (isteğe bağlı)",
                          expanded=bool(st.session_state.get("sat_aciklama"))):
             st.text_input("Not", key="sat_aciklama", placeholder="ör. teslim cumartesi")
         if toplam is not None:
-            fatura_onizleme(satirlar, mmap[musteri].ad, onceki, tip="SATIS",
+            fatura_onizleme(satirlar, mmap[musteri].ad, onceki, tip="SATIS", paketler=paketler,
                             odeme_sekli=schema.FIS_ODEME_SEKILLERI.get(odeme_sekli, ""))
 
     g = st.session_state
@@ -383,7 +397,8 @@ def satis_ekrani() -> None:
     def kaydet_satis(kimlik):
         # Vade sorulmaz: Ayarlar'daki süre fişe yazılır; kapalıysa kayıt için 30 gün tutulur.
         gun = AYAR.satis_vade_gun
-        return satis.acik_hesap_satis(R, K, satirlar=list(satirlar), cari_id=musteri,
+        return satis.acik_hesap_satis(R, K, satirlar=list(satirlar), paketler=list(paketler),
+                                      cari_id=musteri,
                                       vade=bugun() + timedelta(days=gun or 30), vade_gun=gun,
                                       fis_odeme_sekli=odeme_sekli or "",
                                       aciklama=g.get("sat_aciklama", ""),
@@ -402,25 +417,31 @@ def satis_ekrani() -> None:
 
     with alt_cubuk("satis"):
         c1, c2 = st.columns([1, 1], vertical_alignment="center")
-        c1.markdown((f":gray[{sayim_metni(satirlar)}]  \n" if satirlar else "")
+        c1.markdown((f":gray[{sayim_metni(satirlar, paketler)}]  \n" if dolu else "")
                     + f"**{tl(toplam) if toplam is not None else '—'}**")
         with c2:
             kayit_dugmesi("satis", "✔ Satışı kaydet", kaydet_satis, tur="SATIS",
-                          hazir=(bool(satirlar) and toplam is not None and bool(odeme_sekli)
+                          hazir=(dolu and toplam is not None and bool(odeme_sekli)
+                                 and paket_hazir(paketler)
                                  and not degisiyor
                                  and not parca_eksik(satirlar)), basari=basari,
                           temizle=satis_temizle, durum_sorgu=sorgu)
 
 
 def fatura_onizleme(satirlar: list[dict], cari_ad: str, onceki: Decimal, *, tip: str,
-                    pesin: bool = False, odeme_sekli: str = "") -> None:
+                    pesin: bool = False, odeme_sekli: str = "",
+                    paketler: list[dict] = ()) -> None:
     """Kaydetmeden önce fişin görünümü: PDF ile aynı bilgiler (kayıt yazmaz)."""
     adlar = {v.varyant_id: kisa_ad(v) for v in aktif_varyantlar}
+    kalemler = [dokum.UrunSatiri(
+        p["ad"], p["adet"], Decimal(p["fiyat"]),
+        dokum.paket_icerigi([(adlar.get(k["varyant_id"], k["ad"]), k["adet"])
+                             for k in p["kalemler"]])) for p in paketler]
+    kalemler += [dokum.UrunSatiri(adlar.get(s["varyant_id"], "Ürün"), int(s["adet"]),
+                                  Decimal(s["birim_fiyat"])) for s in satirlar]
     with st.expander("🧾 Fatura önizlemesi"):
         st.html(fis_pdf.onizleme_html(
-            cari_ad, [dokum.UrunSatiri(adlar.get(s["varyant_id"], "Ürün"), int(s["adet"]),
-                                       Decimal(s["birim_fiyat"])) for s in satirlar],
-            onceki, bugun(), tip=tip, pesin=pesin, fis_no=dokum.siradaki_fis_no(R, tip),
+            cari_ad, kalemler, onceki, bugun(), tip=tip, pesin=pesin, fis_no=dokum.siradaki_fis_no(R, tip),
             vade_gun=AYAR.satis_vade_gun, odeme_sekli=odeme_sekli))
 
 
@@ -444,6 +465,9 @@ def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) 
     st.dataframe(pd.DataFrame([{
         "Ürün": u.urun, "Adet": u.adet, "Birim": tl(u.birim_fiyat), "Tutar": tl(u.tutar),
     } for u in i.urunler]), hide_index=True)
+    for u in i.urunler:
+        if u.icerik:
+            st.caption(f"**{u.urun}** içindekiler: " + " · ".join(u.icerik))
     st.markdown((f"Ara toplam {tl(i.ara_toplam)} · İndirim {tl(i.indirim)} · "
                  if i.indirim else "") + f"**Toplam {tl(i.toplam)}**")
     if veresiye:
@@ -749,7 +773,7 @@ def iade_ekrani(satis_iadesi: bool) -> None:
 
     satirlar = kart_sepeti(skey, onek, "satis_fiyat" if satis_iadesi else "alis_fiyat",
                            stok_uyarisi=not satis_iadesi,
-                           parcali="iade" if satis_iadesi else "")
+                           parcali="iade" if satis_iadesi else "", hizmetli=satis_iadesi)
     if not satirlar:
         urun_boslugu()
         return

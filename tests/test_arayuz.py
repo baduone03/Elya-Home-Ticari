@@ -92,7 +92,8 @@ def test_satis_once_musteri_sonra_urun_ve_yalniz_acik_hesap(at):
     at.selectbox(key="sat_musteri").set_value(m).run()
     # Seçilince liste kapanır, kart kalır; ekran bir kez ürün kutusuna kayar
     def git():
-        return any("st-key-sat_urun_sec" in h.proto.body for h in at.get("html"))
+        # Demo verisinde paket var: ekran önce paket kutusuna kayar
+        return any("st-key-sat_paket_sec" in h.proto.body for h in at.get("html"))
     assert "sat_musteri" not in [x.key for x in at.selectbox] and git()
     v1 = _sepete_ekle(at, R)
     assert not git()
@@ -381,7 +382,7 @@ def test_stok_sekmeleri_ve_hareketler(at):
     v = next(x for x in stok.varyant_listesi(R, sadece_aktif=True) if x.stok > 0)
     at.switch_page("views/stok.py").run()
     _hatasiz(at)
-    assert [t.label for t in at.tabs] == ["Liste", "Rapor", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre", "Açıktan"]
+    assert [t.label for t in at.tabs] == ["Liste", "Paketler", "Rapor", "Yeni ürün", "Düzenle", "Hareketler", "Ekstre", "Açıktan"]
     # Liste: "Sadece kritik" / "Pasifleri göster" kutucukları ve Kategori filtresi yok
     assert not at.checkbox
     assert "stok_kat" not in [x.key for x in at.selectbox]
@@ -1238,3 +1239,128 @@ def test_ayarlardan_satis_fis_no_sifirlama(at):
     at.button(key="fis_no_sifirla_SATIS").click().run()
     _hatasiz(at)
     assert any("Sıradaki satış fişi: **0001**" in m.value for m in at.markdown)
+
+
+def _paket_sat(at, R):
+    """Demo paketini satış ekranında seçer; "veya"lı koltuk henüz seçilmemiştir."""
+    from services import paket
+    p, = paket.paketler(R)
+    at.switch_page("views/islem_gir.py").run()
+    _satis_musterisi_sec(at, R)
+    at.selectbox(key="sat_paket_sec").set_value(p.paket_id).run()
+    _hatasiz(at)
+    return p
+
+
+def test_paket_satisi_ekrandan(at):
+    from services import dokum
+    from utils.para import tl
+    R = at.session_state["repo"]
+    m, once = _musteri(R), stok.stok_adetleri(R)
+    borc = cari.bakiye(R, m)
+    p = _paket_sat(at, R)
+    at.selectbox(key="sat_odeme_sekli").set_value("NAKIT").run()
+    assert _dugme(at, "Satışı kaydet").disabled          # koltuk mu köşe mi seçilmedi
+    no = next(n for n, k in enumerate(p.kalemler) if len(k) > 1)
+    kose = p.kalemler[no][1].renkler[0]
+    at.selectbox(key=f"sat_pksec_{p.paket_id}_{no}").set_value(kose.varyant_id).run()
+    _hatasiz(at)
+    assert not _dugme(at, "Satışı kaydet").disabled
+    # Müşteriye özel: sandalye 2 → 4, komodin çıkar, lambader ekle, fiyat değiştir
+    sand = next(n for n, k in enumerate(p.kalemler) if k[0].ad == "Sandalye Örnek")
+    komodin = next(n for n, k in enumerate(p.kalemler) if k[0].ad == "Komodin Örnek")
+    at.number_input(key=f"sat_pkk_{p.paket_id}_{sand}").set_value(4).run()
+    at.button(key=f"sil_pkk_{p.paket_id}_{komodin}").click().run()
+    lamba = next(v for v in stok.varyant_listesi(R) if v.urun_ad == "Lambader Örnek")
+    at.selectbox(key=f"sat_pkekle_{p.paket_id}").set_value(lamba.urun_id).run()
+    at.text_input(key=f"sat_pkfiyat_{p.paket_id}").input("135000").run()
+    berjer = next(v for v in stok.varyant_listesi(R) if v.urun_ad == "Berjer Örnek")
+    _urun_sec(at, "sat_", berjer.varyant_id)             # paketle birlikte tek ürün
+    _hatasiz(at)
+    # Sayfa değişince paket ve seçimler durur
+    at.switch_page("views/kasa.py").run()
+    at.switch_page("views/islem_gir.py").run()
+    _hatasiz(at)
+    onizleme = next(e for e in at.expander if "Fatura önizlemesi" in e.label)
+    html = onizleme.get("html")[0].proto.body
+    assert "4 × Sandalye Örnek" in html and "Lambader Örnek" in html and "Komodin" not in html
+    assert tl(135000 + berjer.satis_fiyat) in html
+    _dugme(at, "Satışı kaydet").click().run()
+    _hatasiz(at)
+    toplam = 135000 + berjer.satis_fiyat
+    assert cari.bakiye(R, m) == borc + toplam
+    s = stok.stok_adetleri(R)
+    sandalye = p.kalemler[sand][0].renkler[0].varyant_id
+    assert once[sandalye] - s[sandalye] == 4
+    assert once[kose.varyant_id] - s[kose.varyant_id] == 1
+    assert once[lamba.varyant_id] - s[lamba.varyant_id] == 1
+    assert s[p.kalemler[komodin][0].renkler[0].varyant_id] == once[p.kalemler[komodin][0].renkler[0].varyant_id]
+    i = dokum.islem_ozeti(R, m, at.session_state["satis_ozet"]["islem"])[1]
+    assert [u.urun for u in i.urunler] == [p.ad, "Berjer Örnek – Hardal"]
+    assert any("içindekiler" in c.value for c in at.caption)
+    from services import paket
+    assert paket.paketler(R)[0].fiyat == p.fiyat         # paketin kendisi değişmedi
+    _dugme(at, "Yeni satış").click().run()
+    _hatasiz(at)
+    assert not at.session_state["sat_paketler"] if "sat_paketler" in at.session_state else True
+
+
+def test_pakette_depoda_eksikler_listelenir(at):
+    R = at.session_state["repo"]
+    p = _paket_sat(at, R)
+    at.number_input(key=f"sat_pkadet_{p.paket_id}").set_value(3).run()
+    _hatasiz(at)
+    uyari = next(w.value for w in at.warning if "Depoda eksik" in w.value)
+    assert "43 İnç LED TV Örnek: **1 adet**" in uyari and "Buzdolabı" not in uyari
+    assert "Temizliği" not in uyari
+
+
+def test_paket_tanimlama_ekrani(at):
+    from services import paket
+    R = at.session_state["repo"]
+    at.switch_page("views/stok.py").run()
+    _hatasiz(at)
+    at.selectbox(key="pk_sec").set_value("YENI").run()
+    v = at.session_state["pk_surum"]
+    uid = {x.urun_ad: x.urun_id for x in stok.varyant_listesi(R)}
+    assert _dugme(at, "Paketi kaydet").disabled
+    at.text_input(key=f"pk_ad_{v}").input("Öğrenci Paketi").run()
+    at.text_input(key=f"pk_fiyat_{v}").input("50000").run()
+    for ad in ("Sandalye Örnek", "3+1 Koltuk Örnek", "Kurulum Örnek"):
+        at.selectbox(key=f"pk_ekle_{v}").set_value(uid[ad]).run()
+    at.number_input(key=f"pk_adet_{v}_{uid['Sandalye Örnek']}").set_value(2).run()
+    at.selectbox(key=f"pk_veya_asil_{v}").set_value(uid["3+1 Koltuk Örnek"]).run()
+    at.selectbox(key=f"pk_veya_diger_{v}").set_value(uid["Köşe Koltuk Örnek"]).run()
+    at.button(key=f"pkb_veya_{v}").click().run()
+    _hatasiz(at)
+    _dugme(at, "Paketi kaydet").click().run()
+    _hatasiz(at)
+    yeni = next(p for p in paket.paketler(R) if p.ad == "Öğrenci Paketi")
+    assert [[(u.ad, u.adet) for u in k] for k in yeni.kalemler] == [
+        [("Sandalye Örnek", 2)], [("3+1 Koltuk Örnek", 1), ("Köşe Koltuk Örnek", 1)],
+        [("Kurulum Örnek", 1)]]
+    assert at.selectbox(key="pk_sec").value == yeni.paket_id   # yeni paket seçili kaldı
+    at.button(key=f"pkb_sil_{yeni.paket_id}").click().run()
+    _hatasiz(at)
+    assert [p.ad for p in paket.paketler(R)] == ["1+1 Daire Paketi Örnek"]
+
+
+def test_hizmet_ekleme_ekrani(at):
+    R = at.session_state["repo"]
+    at.switch_page("views/stok.py").run()
+    yv = at.session_state["yu_surum"]
+    at.button_group(key=f"yu_tur_{yv}").set_value("HIZMET").run()
+    _hatasiz(at)
+    assert f"yu_renkli_{yv}" not in [t.key for t in at.toggle]
+    at.text_input(key=f"yu_ad_{yv}").input("Nakliye").run()
+    at.text_input(key=f"yu_satis_{yv}").input("1500").run()
+    _dugme(at, "Hizmeti kaydet").click().run()
+    _hatasiz(at)
+    v = next(x for x in stok.varyant_listesi(R) if x.urun_ad == "Nakliye")
+    assert v.hizmet and v.satis_fiyat == 1500
+    liste = next(d.value for d in at.dataframe if "Kritik seviye" in getattr(d.value, "columns", []))
+    assert liste.set_index("Ürün").loc["Nakliye", "Durum"] == "Hizmet"
+    # Alışta seçilemez, satışta seçilir
+    at.selectbox(key="urun_duzenle_sec").set_value(v.varyant_id).run()
+    _hatasiz(at)
+    assert not any("renk ekle" in e.label or "Birlikte düşen" in e.label for e in at.expander)

@@ -8,6 +8,9 @@ CLAUDE.md §5 SATIŞ:
 4. PEŞİN: kasa + toplam. TAKSİTLİ/AÇIK HESAP: müşteri zorunlu, cari borç + toplam,
    peşinat kasaya ve cari alacağa, kalan taksitlere.
 5. Teslimat istenirse teslimatlar kaydı açılır.
+
+Hizmet (temizlik, kurulum…) stoktan düşmez, stok kontrolüne girmez. Paket (services/paket.py)
+içindeki ürünlere açılır; paketin adı ve fiyatı satis_paketleri'ne yazılır.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ from decimal import Decimal
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services import aktarim, ayarlar, parca, stok, taksit
+from services import aktarim, ayarlar, paket, parca, stok, taksit
 from services.ortak import (
     SIFIR, IsKuraliHatasi, SatirGirdisi, YazmaPaketi, kasa_hesabi, log_satiri, metin,
     islem_servisi, satirlari_coz, tutar, silinmis_cari_engeli,
@@ -51,6 +54,17 @@ def ozet_hesapla(satirlar: list[SatirGirdisi], indirim) -> SatisOzeti:
     return SatisOzeti(ara_toplam=ara, indirim=ind, toplam=yuvarla(ara - ind))
 
 
+def stok_eksikleri(repo: Repo, satirlar: list[SatirGirdisi]
+                   ) -> list[tuple[stok.VaryantSatiri, int]]:
+    """Depoda yetmeyen ürünler: (ürün, toplam istenen adet). Hizmetin stoğu aranmaz."""
+    varyantlar = {v.varyant_id: v for v in stok.varyant_listesi(repo)}
+    istenen: dict[str, int] = defaultdict(int)
+    for s in satirlar:
+        istenen[s.varyant_id] += s.adet
+    return [(varyantlar[vid], n) for vid, n in istenen.items()
+            if vid in varyantlar and not varyantlar[vid].hizmet and n > varyantlar[vid].stok]
+
+
 def stok_kontrolu(repo: Repo, satirlar: list[SatirGirdisi], *,
                   eksi_stok_izni: bool | None = None,
                   pasif_serbest: bool = False) -> dict[str, stok.VaryantSatiri]:
@@ -61,22 +75,17 @@ def stok_kontrolu(repo: Repo, satirlar: list[SatirGirdisi], *,
     Aynı varyant birden çok satırda geçiyorsa adetler toplanarak kontrol edilir.
     """
     varyantlar = {v.varyant_id: v for v in stok.varyant_listesi(repo)}
-    istenen: dict[str, int] = defaultdict(int)
     for s in satirlar:
         v = varyantlar.get(s.varyant_id)
         if v is None:
             raise IsKuraliHatasi("Seçilen ürün bulunamadı.")
         if not v.aktif and not pasif_serbest:
             raise IsKuraliHatasi(f"{v.etiket} pasif; satışı yapılamaz.")
-        istenen[s.varyant_id] += s.adet
     if eksi_stok_izni is None:
         eksi_stok_izni = ayarlar.oku(repo).eksi_stok_izni
     if not eksi_stok_izni:
-        eksikler = [
-            f"{varyantlar[vid].urun_ad} {varyantlar[vid].renk} {varyantlar[vid].ebat}".strip()
-            + f": istenen {adet}, stokta {varyantlar[vid].stok}"
-            for vid, adet in istenen.items() if adet > varyantlar[vid].stok
-        ]
+        eksikler = [f"{v.urun_ad} {v.renk} {v.ebat}".strip() + f": istenen {adet}, stokta {v.stok}"
+                    for v, adet in stok_eksikleri(repo, satirlar)]
         if eksikler:
             raise IsKuraliHatasi("Yetersiz stok — kayıt yapılmadı. " + "; ".join(eksikler))
     return varyantlar
@@ -113,7 +122,8 @@ def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
                   ozet: SatisOzeti, musteri: dict, odeme_hesabi: str, pesinat: Decimal,
                   aciklama: str, teslimat: TeslimatGirdisi | None,
                   eksi_stok_izni: bool | None, tarih: str, islem_id: str, vade_gun: int = 0,
-                  fis_odeme_sekli: str = "") -> tuple[str, YazmaPaketi]:
+                  fis_odeme_sekli: str = "",
+                  satis_paketleri: list[paket.SatisPaketi] = ()) -> tuple[str, YazmaPaketi]:
     """Her satış türünde ortak olan kayıtlar: işlem, satırlar, stok, teslimat."""
     varyantlar = stok_kontrolu(repo, girdiler, eksi_stok_izni=eksi_stok_izni)
     p = YazmaPaketi()
@@ -125,17 +135,23 @@ def _satis_paketi(repo: Repo, kullanici: str, *, girdiler: list[SatirGirdisi],
         "iptal": 0, "vade_gun": vade_gun or "",
         "fis_odeme_sekli": fis_odeme_sekli,
     })
+    for sp in satis_paketleri:
+        p.ekle(schema.SATIS_PAKETLERI, {
+            "satis_paket_id": sp.satis_paket_id, "islem_id": islem_id,
+            "paket_id": sp.paket_id, "ad": sp.ad, "adet": sp.adet, "fiyat": sp.fiyat})
     for s, ek in zip(girdiler, parca.ek_maliyetler(repo, girdiler)):
         p.ekle(schema.ISLEM_SATIRLARI, {
             "satir_id": yeni_id("satir"), "islem_id": islem_id,
             "varyant_id": s.varyant_id, "adet": s.adet, "birim_fiyat": s.birim_fiyat,
             "birim_maliyet": varyantlar[s.varyant_id].alis_fiyat + ek,  # anlık görüntü (+ parça)
+            "satis_paket_id": s.satis_paket_id,
         })
-        p.ekle(schema.STOK_HAREKETLERI, {
-            "hareket_id": yeni_id("stok_hareket"), "tarih": tarih,
-            "varyant_id": s.varyant_id, "miktar": -s.adet, "islem_id": islem_id,
-            "tip": "SATIS",
-        })
+        if not varyantlar[s.varyant_id].hizmet:
+            p.ekle(schema.STOK_HAREKETLERI, {
+                "hareket_id": yeni_id("stok_hareket"), "tarih": tarih,
+                "varyant_id": s.varyant_id, "miktar": -s.adet, "islem_id": islem_id,
+                "tip": "SATIS",
+            })
     parca.hareketleri_ekle(repo, p, girdiler, yon=-1, tarih=tarih, islem_id=islem_id)
     parca.secimleri_hatirla(repo, p, girdiler)
     if teslimat is not None:
@@ -208,14 +224,17 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
                    teslimat: TeslimatGirdisi | None = None, eksi_stok_izni: bool | None = None,
                    aktarim_cari_id: str | None = None,
                    zaman: datetime | None = None, _tur: str = "Taksitli",
-                   vade_gun: int = 0, fis_odeme_sekli: str = "",
+                   vade_gun: int = 0, fis_odeme_sekli: str = "", paketler=(),
                    islem_id: str) -> str:
     """TAKSİTLİ: müşteri ZORUNLU; cari borç + toplam.
 
     Peşinat > 0 ise kasa + peşinat ve cari alacak + peşinat. Kalan tutar taksit
     sayısına eşit bölünür; kuruş farkı son taksite eklenir; vadeler aylık.
+    paketler: satılan hazır paketler (services/paket.py `ac`); yalnız paket de satılabilir.
     """
-    girdiler = satirlari_coz(satirlar, fiyat_sifir_olabilir=True)
+    paket_satirlari, satis_paketleri = paket.ac(repo, paketler)
+    girdiler = (satirlari_coz(satirlar, fiyat_sifir_olabilir=True)
+                if satirlar or not paket_satirlari else []) + paket_satirlari
     ozet = ozet_hesapla(girdiler, indirim)
     musteri = _musteri_zorunlu(repo, cari_id)
     pes = _pesinat_dogrula(pesinat, ozet.toplam)
@@ -232,7 +251,7 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
         repo, kullanici, girdiler=girdiler, ozet=ozet, musteri=musteri,
         odeme_hesabi=hesap, pesinat=pes, aciklama=aciklama, teslimat=teslimat,
         eksi_stok_izni=eksi_stok_izni, tarih=tarih, islem_id=islem_id,
-        vade_gun=vade_gun, fis_odeme_sekli=fis_odeme_sekli)
+        vade_gun=vade_gun, fis_odeme_sekli=fis_odeme_sekli, satis_paketleri=satis_paketleri)
     cid = musteri["cari_id"]
     p.ekle(schema.CARI_HAREKETLERI, {
         "hareket_id": yeni_id("cari_hareket"), "tarih": tarih, "cari_id": cid,
@@ -264,6 +283,8 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
         detay += (f", peşinat {tl(pes)} → {metin(karsi['ad'])}" if karsi
                   else f", peşinat {tl(pes)} ({hesap})")
     detay += f", {len(plan)} taksit, {len(girdiler)} kalem"
+    if satis_paketleri:
+        detay += ", paket: " + ", ".join(f"{sp.adet} × {sp.ad}" for sp in satis_paketleri)
     p.ekle(schema.LOG, log_satiri(kullanici, "SATIS", islem_id, detay))
     p.yaz(repo)
     return islem_id
@@ -274,7 +295,7 @@ def acik_hesap_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str, vade
                      aciklama: str = "", teslimat: TeslimatGirdisi | None = None,
                      eksi_stok_izni: bool | None = None, zaman: datetime | None = None,
                      aktarim_cari_id: str | None = None, vade_gun: int = 0,
-                     fis_odeme_sekli: str = "",
+                     fis_odeme_sekli: str = "", paketler=(),
                      islem_id: str | None = None) -> str:
     """AÇIK HESAP / VERESİYE: taksitli ile aynı, tek taksit.
 
@@ -288,7 +309,7 @@ def acik_hesap_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str, vade
         ilk_vade=vade, indirim=indirim, pesinat=pesinat, pesinat_hesabi=pesinat_hesabi,
         aciklama=aciklama, teslimat=teslimat, eksi_stok_izni=eksi_stok_izni,
         aktarim_cari_id=aktarim_cari_id, zaman=zaman, _tur="Açık hesap", vade_gun=vade_gun,
-        fis_odeme_sekli=fis_odeme_sekli,
+        fis_odeme_sekli=fis_odeme_sekli, paketler=paketler,
         islem_id=islem_id)
 
 

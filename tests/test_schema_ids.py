@@ -15,7 +15,7 @@ def test_tum_sekmeler_claude_md_ile_ayni():
         "taksitler", "teslimatlar", "tahsilat_dagitimlari", "ayarlar", "log",
         "kredi_kartlari", "kart_hareketleri",
         "siparisler", "siparis_satirlari", "siparis_teslimleri", "bankalar",
-        "urun_parcalari",
+        "urun_parcalari", "paketler", "paket_kalemleri", "satis_paketleri",
     }
 
 

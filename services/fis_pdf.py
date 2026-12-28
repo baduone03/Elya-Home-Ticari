@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal
 from html import escape
+from itertools import zip_longest
 from pathlib import Path
 
 from core import schema
@@ -111,6 +112,30 @@ def odeme_kutusu(tarih, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str,
     return " / ".join(basliklar), " / ".join(degerler), son, ODEME_METNI
 
 
+def _icerik_listesi(pdf, icerik: list[str]) -> None:
+    """Paketin içindekiler: iki sütun, küçük yazı, fiyatsız; uzun liste yeni sayfada sürer."""
+    onceki_punto, satir = pdf.font_size_pt, 4
+    pdf.set_font("DejaVu", "", 7.5)
+    pdf.set_text_color(70, 70, 70)
+    pdf.ln(1.5)
+    gen = (pdf.w - pdf.l_margin - pdf.r_margin) / 2
+    yari = (len(icerik) + 1) // 2
+    for ikili in zip_longest(icerik[:yari], icerik[yari:], fillvalue=""):
+        yazilar = [f"• {x}" if x else "" for x in ikili]
+        h = satir * max(len(pdf.multi_cell(gen - 2, satir, x, dry_run=True, output="LINES"))
+                        for x in yazilar)
+        if pdf.will_page_break(h):
+            pdf.add_page()
+        y = pdf.get_y()
+        for n, x in enumerate(yazilar):
+            pdf.set_xy(pdf.l_margin + n * gen + 1.5, y)
+            pdf.multi_cell(gen - 2, satir, x, align="L")
+        pdf.set_xy(pdf.l_margin, y + h)
+    pdf.ln(1.5)
+    pdf.set_font("DejaVu", "", onceki_punto)
+    pdf.set_text_color(0, 0, 0)
+
+
 def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
     """A5 fiş PDF'i: başlık (firma / fiş türü), cari ve tarih, kahve başlıklı ürün tablosu,
     toplam ve "Önceki borcu → Bu satış → Satıştan sonra borcu" hesap durumu kutusu.
@@ -152,20 +177,28 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
         pdf.set_draw_color(221, 213, 197)
         pdf.set_line_width(0.2)
         baslik_stili = FontFace(emphasis="BOLD", color=_VURGU, fill_color=_VURGU_ACIK)
-        with pdf.table(col_widths=(52, 12, 24, 24),
-                       text_align=("LEFT", "RIGHT", "RIGHT", "RIGHT"), line_height=5.4,
-                       borders_layout="HORIZONTAL_LINES", headings_style=baslik_stili,
-                       cell_fill_color=_ZEBRA, cell_fill_mode="ROWS", padding=1.5,
-                       first_row_as_headings=True) as tablo:
-            r = tablo.row()
-            for b in ("Ürün", "Adet", "Birim fiyat", "Tutar"):
-                r.cell(b)
-            for u in i.urunler:
-                r = tablo.row()
-                r.cell(u.urun)
-                r.cell(str(u.adet))
-                r.cell(tl(u.birim_fiyat))
-                r.cell(tl(u.tutar))
+        # Tablo paketten sonra kesilir, içindekiler araya yazılır, kalanlar başlıksız sürer
+        kalan = list(i.urunler)
+        while kalan:
+            n = next((x for x, u in enumerate(kalan, 1) if u.icerik), len(kalan))
+            ilk, (grup, kalan) = len(kalan) == len(i.urunler), (kalan[:n], kalan[n:])
+            with pdf.table(col_widths=(52, 12, 24, 24),
+                           text_align=("LEFT", "RIGHT", "RIGHT", "RIGHT"), line_height=5.4,
+                           borders_layout="HORIZONTAL_LINES", headings_style=baslik_stili,
+                           cell_fill_color=_ZEBRA, cell_fill_mode="ROWS", padding=1.5,
+                           first_row_as_headings=ilk) as tablo:
+                if ilk:
+                    r = tablo.row()
+                    for b in ("Ürün", "Adet", "Birim fiyat", "Tutar"):
+                        r.cell(b)
+                for u in grup:
+                    r = tablo.row()
+                    r.cell(u.urun)
+                    r.cell(str(u.adet))
+                    r.cell(tl(u.birim_fiyat))
+                    r.cell(tl(u.tutar))
+            if grup[-1].icerik:
+                _icerik_listesi(pdf, grup[-1].icerik)
         pdf.ln(2)
         if i.indirim:
             pdf.set_font("DejaVu", "", 9.5)
@@ -278,12 +311,21 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
                 f"padding:.5rem .6rem;{stil}'><span>{escape(etiket)}</span>"
                 f"<span style='white-space:nowrap'>{deger}</span></div>")
 
+    def icerik(u: UrunSatiri) -> str:
+        if not u.icerik:
+            return ""
+        return ("<tr><td colspan='4' style='padding:.35rem .3rem;border:0;"
+                "border-bottom:1px solid #ddd5c5;color:#464646;font-size:.72rem'>"
+                "<div style='columns:2;column-gap:.6rem'>"
+                + "".join(f"<div style='break-inside:avoid'>• {escape(x)}</div>" for x in u.icerik)
+                + "</div></td></tr>")
+
     satirlar = "".join(
         f"<tr style='background:{zebra if n % 2 else '#fff'}'>"
         f"<td style='{hucre}overflow-wrap:anywhere'>{escape(u.urun)}</td>"
         f"<td style='{hucre}{sag}'>{u.adet}</td>"
         f"<td style='{hucre}{sag}'>{tl(u.birim_fiyat)}</td>"
-        f"<td style='{hucre}{sag}'>{tl(u.tutar)}</td></tr>" for n, u in enumerate(urunler))
+        f"<td style='{hucre}{sag}'>{tl(u.tutar)}</td></tr>{icerik(u)}" for n, u in enumerate(urunler))
     basliklar = "".join(
         f"<th style='{hucre}color:{vurgu};{'text-align:left' if n == 0 else sag}'>{b}</th>"
         for n, b in enumerate(("Ürün", "Adet", "Birim fiyat", "Tutar")))

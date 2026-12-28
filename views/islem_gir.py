@@ -386,16 +386,18 @@ def satis_ekrani() -> None:
         if toplam is not None:
             fatura_onizleme(satirlar, mmap[musteri].ad, onceki, tip="SATIS", paketler=paketler,
                             odeme_sekli=schema.FIS_ODEME_SEKILLERI.get(odeme_sekli, ""),
-                            daire=dokum.daire_bilgisi(daire, teslim))
+                            daire=dokum.daire_bilgisi(daire, teslim), teslim=teslim)
 
     g = st.session_state
 
     def kaydet_satis(kimlik):
-        # Vade sorulmaz: Ayarlar'daki süre fişe yazılır; kapalıysa kayıt için 30 gün tutulur.
+        # Vade sorulmaz: Ayarlar'daki süre fişe yazılır ve teslim tarihinden (yoksa bugünden)
+        # başlar; kapalıysa kayıt için 30 gün tutulur.
         gun = AYAR.satis_vade_gun
         return satis.acik_hesap_satis(R, K, satirlar=list(satirlar), paketler=list(paketler),
                                       cari_id=musteri,
-                                      vade=bugun() + timedelta(days=gun or 30), vade_gun=gun,
+                                      vade=dokum.vade_baslangici(bugun(), teslim)
+                                      + timedelta(days=gun or 30), vade_gun=gun,
                                       fis_odeme_sekli=odeme_sekli or "",
                                       aciklama=g.get("sat_aciklama", ""),
                                       teslimat=satis.TeslimatGirdisi(
@@ -428,7 +430,8 @@ def satis_ekrani() -> None:
 
 def fatura_onizleme(satirlar: list[dict], cari_ad: str, onceki: Decimal, *, tip: str,
                     pesin: bool = False, odeme_sekli: str = "",
-                    paketler: list[dict] = (), daire: list[tuple[str, str]] = ()) -> None:
+                    paketler: list[dict] = (), daire: list[tuple[str, str]] = (),
+                    teslim=None) -> None:
     """Kaydetmeden önce fişin görünümü: PDF ile aynı bilgiler (kayıt yazmaz)."""
     adlar = {v.varyant_id: kisa_ad(v) for v in aktif_varyantlar}
     kalemler = [dokum.UrunSatiri(
@@ -440,7 +443,8 @@ def fatura_onizleme(satirlar: list[dict], cari_ad: str, onceki: Decimal, *, tip:
     with st.expander("🧾 Fatura önizlemesi"):
         st.html(fis_pdf.onizleme_html(
             cari_ad, kalemler, onceki, bugun(), tip=tip, pesin=pesin, fis_no=dokum.siradaki_fis_no(R, tip),
-            vade_gun=AYAR.satis_vade_gun, odeme_sekli=odeme_sekli, daire=daire))
+            vade_gun=AYAR.satis_vade_gun, odeme_sekli=odeme_sekli, daire=daire,
+            vade_baslangic=dokum.vade_baslangici(bugun(), teslim)))
 
 
 def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) -> None:

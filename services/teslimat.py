@@ -86,6 +86,17 @@ def bu_haftaki_teslimatlar(repo: Repo, bugun: date | None = None) -> list[Teslim
             if t.planlanan_tarih and t.planlanan_tarih <= g + timedelta(days=6)]
 
 
+def _vadeyi_tasi(p: YazmaPaketi, repo: Repo, islem_id, planlanan=None, teslim=None) -> None:
+    """Teslim günü değişince satışın ödeme vadesi de onunla kayar (fişteki son ödeme tarihiyle
+    aynı kalır). Fişinde vade yazmayan ya da birden çok taksitli satışa dokunmaz."""
+    s = repo.find(schema.ISLEMLER, str(islem_id))
+    gun = tamsayi(s.get("vade_gun"), "vade") if s else 0
+    taksitler = [t for t in repo.read(schema.TAKSITLER) if str(t["islem_id"]) == str(islem_id)]
+    if gun and len(taksitler) == 1 and metin(taksitler[0]["durum"]) != "IPTAL":
+        vade = dokum.vade_baslangici(s["tarih"], planlanan, teslim) + timedelta(days=gun)
+        p.guncelle(schema.TAKSITLER, str(taksitler[0]["taksit_id"]), {"vade": iso_tarih(vade)})
+
+
 @kilitli
 def teslim_edildi(repo: Repo, kullanici: str, teslimat_id: str) -> None:
     t = repo.find(schema.TESLIMATLAR, teslimat_id)
@@ -97,6 +108,7 @@ def teslim_edildi(repo: Repo, kullanici: str, teslimat_id: str) -> None:
     p = YazmaPaketi()
     p.guncelle(schema.TESLIMATLAR, teslimat_id,
                {"durum": "TESLIM_EDILDI", "teslim_tarihi": iso_tarih(bugun_())})
+    _vadeyi_tasi(p, repo, t["islem_id"], teslim=bugun_())
     p.ekle(schema.LOG, log_satiri(
         kullanici, "TESLIM_EDILDI", teslimat_id,
         f"İşlem {t['islem_id']}" + (" (montajlı)" if aktif_mi(t["montaj"]) else "")))
@@ -111,6 +123,7 @@ def teslimi_geri_al(repo: Repo, kullanici: str, teslimat_id: str) -> None:
         raise IsKuraliHatasi("Teslim edilmiş daire bulunamadı.")
     p = YazmaPaketi()
     p.guncelle(schema.TESLIMATLAR, teslimat_id, {"durum": "BEKLIYOR", "teslim_tarihi": ""})
+    _vadeyi_tasi(p, repo, t["islem_id"], t["planlanan_tarih"])
     p.ekle(schema.LOG, log_satiri(kullanici, "TESLIM_GERI_AL", teslimat_id,
                                   f"İşlem {t['islem_id']}"))
     p.yaz(repo)
@@ -138,6 +151,7 @@ def daire_kaydet(repo: Repo, kullanici: str, *, islem_id: str, daire: str,
             "teslimat_id": tid, "islem_id": iid, "cari_id": s["cari_id"],
             "planlanan_tarih": gun, "adres": daire, "montaj": 0, "durum": "BEKLIYOR",
             "notlar": ""})
+    _vadeyi_tasi(p, repo, iid, gun, (eski or {}).get("teslim_tarihi"))
     p.ekle(schema.LOG, log_satiri(kullanici, "DAIRE_KAYDET", tid, f"Satış {iid}"))
     p.yaz(repo)
     return tid

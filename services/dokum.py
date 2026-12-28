@@ -69,6 +69,13 @@ def daire_bilgisi(daire: str, planlanan=None, teslim=None) -> list[tuple[str, st
     return sonuc
 
 
+def vade_baslangici(satis, planlanan=None, teslim=None) -> date:
+    """Ödeme süresinin başladığı gün: teslim edildiyse o gün, edilmediyse yazılan teslim
+    tarihi, o da yoksa satış günü. Satıştan önceki teslimde satış günü geçerlidir."""
+    satis = tarih_coz(satis)
+    return max(satis, tarih_coz(teslim) or tarih_coz(planlanan) or satis)
+
+
 def _urun_satirlari(satirlar: list[dict], paketler: list[dict],
                     varyant_ad: dict[str, str]) -> list[UrunSatiri]:
     """İşlemin fiş kalemleri: önce paketler (tek kalem + içindekiler), sonra tek ürünler."""
@@ -127,6 +134,7 @@ class DokumIslemi:
     iptal_ref: str = ""
     fis_no: str = ""            # satış/alış/iade fişinin sıra numarası ("0012")
     vade_gun: int = 0           # satış fişinde yazan ödeme vadesi (gün); 0 = yazmaz
+    vade_baslangic: date | None = None   # o sürenin başladığı gün (vade_baslangici)
     fis_odeme_sekli: str = ""   # satışta seçilen ödeme şeklinin adı ("Nakit"); bilgi amaçlı
     # Cariye aktarılan tahsilat: [("Kime / virman", …), ("Ödeme şekli", …)]; fişte yazar
     aktarim: list[tuple[str, str]] = field(default_factory=list)
@@ -405,6 +413,9 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             bakiye=yuvarla(bakiye), iptal=iptal, iptal_ref=metin(i.get("iptal_ref")),
             fis_no=fis_nolari.get(iid, "") if urunler_g else "",
             vade_gun=tamsayi(i.get("vade_gun"), "vade") if urunler_g else 0,
+            vade_baslangic=vade_baslangici(i["tarih"], teslimat.get("planlanan_tarih"),
+                                           teslimat.get("teslim_tarihi"))
+            if urunler_g else None,
             fis_odeme_sekli=schema.FIS_ODEME_ADLARI.get(
                 metin(i.get("fis_odeme_sekli")), "") if urunler_g else "",
             aktarim=aktarim,

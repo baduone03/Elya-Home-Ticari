@@ -96,8 +96,9 @@ ODEME_METNI = ("Ödemenizi yukarıda belirtilen koşullara uygun olarak yapmanı
                f"{FIRMA}'u tercih ettiğiniz için teşekkür ederiz.")
 
 
-def odeme_kutusu(tarih, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str, str]:
+def odeme_kutusu(baslangic, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str, str]:
     """Satış fişindeki ödeme kutusu: (başlık, değer, son ödeme tarihi, açıklama).
+    baslangic: sürenin başladığı gün (dokum.vade_baslangici: teslim günü, yoksa satış günü).
 
     ("Ödeme vadesi / Ödeme şekli", "7 gün / Nakit", "03.01.2027", …); vade ya da şekil
     yoksa yalnızca olan yazar."""
@@ -105,7 +106,7 @@ def odeme_kutusu(tarih, vade_gun: int, odeme_sekli: str) -> tuple[str, str, str,
     if vade_gun:
         basliklar.append("Ödeme vadesi")
         degerler.append(f"{vade_gun} gün")
-        son = gosterim(tarih_coz(tarih) + timedelta(days=vade_gun))
+        son = gosterim(tarih_coz(baslangic) + timedelta(days=vade_gun))
     if odeme_sekli:
         basliklar.append("Ödeme şekli")
         degerler.append(odeme_sekli)
@@ -271,8 +272,8 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
             pdf.set_text_color(*_KIRMIZI)
             pdf.cell(genislik, 6, f"  {DIKKAT}", new_x="LMARGIN", new_y="NEXT")
             ust = pdf.get_y()
-            k_baslik, k_deger, k_son, k_metin = odeme_kutusu(i.tarih, i.vade_gun,
-                                                             i.fis_odeme_sekli)
+            k_baslik, k_deger, k_son, k_metin = odeme_kutusu(i.vade_baslangic or i.tarih,
+                                                             i.vade_gun, i.fis_odeme_sekli)
             pdf.ln(1.5)
             for punto, kalin, renk, sol, sag in (
                     (8, "", _VURGU, k_baslik, "Son ödeme tarihi" if k_son else ""),
@@ -297,12 +298,13 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
                   tip: str = "SATIS", pesin: bool = False, fis_no: str = "",
                   vade_gun: int = 0, odeme_sekli: str = "", tutar=None,
                   aktarim: list[tuple[str, str]] = (), serit_adi: str = "",
-                  daire: list[tuple[str, str]] = ()) -> str:
+                  daire: list[tuple[str, str]] = (), vade_baslangic=None) -> str:
     """Kaydedilmemiş satış / alış / iade / tahsilatın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
     bilgiler. Hiçbir kayıt yazmaz; `onceki` carinin şu anki bakiyesidir. Peşin alışta
     hesap değişmediği için PDF'teki gibi hesap durumu yazılmaz. Tahsilatta ürün yoktur,
     `tutar` verilir; cariye aktarılıyorsa `aktarim` (dokum.aktarim_bilgisi) de yazar.
     `daire`: satışın dairesi ve teslim tarihi (dokum.daire_bilgisi), müşteri adının altında.
+    `vade_baslangic`: ödeme süresinin başladığı gün (dokum.vade_baslangici); yoksa `tarih`.
     `serit_adi`: tutar şeridindeki ad ("Tahsilat / Kredi kartı", dokum.tahsilat_adi)."""
     musteri = tip in ("SATIS", "SATIS_IADE", "TAHSILAT")
     borc_yazar = tip in ("SATIS", "ALIS_IADE")   # cari borç; diğerleri cari alacak
@@ -311,7 +313,8 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
     ne1, t1 = _bakiye_etiketi(onceki, musteri)
     sonra = onceki + (toplam if borc_yazar else -toplam)
     ne2, t2 = _bakiye_etiketi(sonra, musteri)
-    k_baslik, k_deger, k_son, k_metin = odeme_kutusu(tarih, vade_gun, odeme_sekli)
+    k_baslik, k_deger, k_son, k_metin = odeme_kutusu(vade_baslangic or tarih, vade_gun,
+                                                     odeme_sekli)
     vurgu, acik, zebra, koyu = ("rgb(%d,%d,%d)" % r
                                 for r in (_VURGU, _VURGU_ACIK, _ZEBRA, _KOYU))
     sag = "text-align:right;white-space:nowrap;"

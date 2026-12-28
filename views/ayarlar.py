@@ -57,7 +57,8 @@ with tab_genel:
 
     st.subheader("Satış fişinde ödeme vadesi")
     st.caption("Yeni satışların fişinde \"Ödeme vadesi\" ve \"Son ödeme tarihi\" olarak yazar. "
-               "0 yazılırsa fişte vade görünmez. Kayıtlı satışların vadesi değişmez.")
+               "Teslim tarihi yazılı satışta teslim gününden, yazılı değilse satış gününden "
+               "başlar. 0 yazılırsa fişte vade görünmez. Kayıtlı satışların vadesi değişmez.")
     with st.form("ayar_vade"):
         vade_gun = st.number_input("Vade (gün)", min_value=0, max_value=365, step=1,
                                    value=A.satis_vade_gun, key="satis_vade_gun")

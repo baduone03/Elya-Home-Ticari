@@ -34,7 +34,8 @@ def daire_alani(paketli: bool) -> tuple[str, date | None, bool]:
             help="Fişte yazar. Teslim günü yaklaşınca Ana Sayfa'da, dairenin kârı "
                  "Raporlar > Daireler'de görünür.").strip()
         tarih = st.date_input("Teslim tarihi", value=None, key="sat_teslim", format="DD.MM.YYYY",
-                              help="Belli değilse boş bırakın, sonradan yazabilirsiniz.")
+                              help="Fişteki ödeme vadesi bu günden başlar. Belli değilse boş "
+                                   "bırakın, sonradan yazabilirsiniz.")
         eksik = bool(tarih and not daire)
         if eksik:
             st.warning("Teslim tarihi için dairenin adını da yazın.")

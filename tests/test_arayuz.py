@@ -1396,12 +1396,16 @@ def test_satista_daire_ve_teslim(at):
     html = onizleme.get("html")[0].proto.body
     assert "Daire: Deneme Evleri &lt;b&gt;7&lt;/b&gt;" in html
     assert f"Teslim tarihi: {gosterim(gun)}" in html
+    son_odeme = gosterim(gun + timedelta(days=7))        # vade teslimden başlar
+    assert son_odeme in html
     _dugme(at, "Satışı kaydet").click().run()
     _hatasiz(at)
     assert any("Deneme Evleri" in c.value for c in at.caption)
     t = next(t for t in teslimat.bekleyenler(R) if t.adres.startswith("Deneme Evleri"))
     assert (t.cari_id, t.planlanan_tarih, t.islem_id) \
         == (m, gun, at.session_state["satis_ozet"]["islem"])
+    assert [gosterim(x["vade"]) for x in R.read(schema.TAKSITLER)
+            if x["islem_id"] == t.islem_id] == [son_odeme]
     _dugme(at, "Yeni satış").click().run()                # sonraki satışa taşınmaz
     _satis_ekrani_dolu(at, R)
     assert at.text_input(key="sat_daire").value == ""

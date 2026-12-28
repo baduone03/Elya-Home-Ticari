@@ -156,6 +156,36 @@ def test_fis_ve_ekstrede_daire(repo, ev):
     assert i.daire == [] and "Daire" not in dokum.fis_html(d, i)
 
 
+def test_odeme_vadesi_teslim_gununden_baslar(repo, ev):
+    """7 gün: önce satış günü, tarih yazılınca o gün, teslim edilince gerçek gün esas alınır."""
+    from services.fis_pdf import odeme_kutusu
+    g = bugun()
+    iid = satis.acik_hesap_satis(
+        repo, K, cari_id=ev["m"], vade=g + timedelta(days=7), vade_gun=7, fis_odeme_sekli="NAKIT",
+        satirlar=[{"varyant_id": ev["a"], "adet": 1, "birim_fiyat": 1500}])
+
+    def denetle(beklenen):
+        d, i = dokum.islem_ozeti(repo, ev["m"], iid)
+        assert odeme_kutusu(i.vade_baslangic, i.vade_gun, "")[2] == f"{beklenen:%d.%m.%Y}"
+        [t] = [t for t in repo.read(schema.TAKSITLER) if t["islem_id"] == iid]
+        assert str(t["vade"])[:10] == beklenen.isoformat()     # kayıt da fişle aynı
+
+    denetle(g + timedelta(days=7))
+    tid = teslimat.daire_kaydet(repo, K, islem_id=iid, daire="Örnek 1", tarih=g + timedelta(days=11))
+    denetle(g + timedelta(days=18))
+    teslimat.teslim_edildi(repo, K, tid)
+    denetle(g + timedelta(days=7))
+    teslimat.daire_kaydet(repo, K, islem_id=iid, daire="Örnek 2", tarih=g + timedelta(days=20))
+    denetle(g + timedelta(days=7))                             # teslim edilmiş: gerçek gün
+    teslimat.teslimi_geri_al(repo, K, tid)
+    denetle(g + timedelta(days=27))
+    teslimat.daire_kaydet(repo, K, islem_id=iid, daire="Örnek 2", tarih=g - timedelta(days=30))
+    denetle(g + timedelta(days=7))                             # satıştan önceye düşmez
+    eski = [t for t in repo.read(schema.TAKSITLER) if t["islem_id"] == ev["iid"]]
+    teslimat.daire_kaydet(repo, K, islem_id=ev["iid"], daire="Örnek 3", tarih=g)
+    assert eski == [t for t in repo.read(schema.TAKSITLER) if t["islem_id"] == ev["iid"]]
+
+
 def test_paketli_daire_fisi_tek_sayfaya_sigar():
     """1+1 paketi (22 kalem) + daire + ödeme kutusu tek A5 sayfada kalır."""
     import re

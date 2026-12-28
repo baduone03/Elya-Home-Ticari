@@ -119,11 +119,17 @@ def demo_veri_yukle(repo: Repo) -> dict[str, int]:
         ilk_vade=g - timedelta(days=40),
         satirlar=[{"varyant_id": v["yatak"], "adet": 1, "birim_fiyat": 15500},
                   {"varyant_id": v["gardirop"], "adet": 1, "birim_fiyat": 13800}],
-        teslimat=satis.TeslimatGirdisi(planlanan_tarih=g + timedelta(days=2), montaj=True))
-    satis.acik_hesap_satis(repo, k, cari_id=m2, vade=g + timedelta(days=3),
-                           satirlar=[{"varyant_id": v["koltuk_krem"], "adet": 1, "birim_fiyat": 24500}])
+        teslimat=satis.TeslimatGirdisi(planlanan_tarih=g + timedelta(days=2),
+                                       adres="Örnek Park Evleri B-12", montaj=True))
+    daire_satisi = satis.acik_hesap_satis(
+        repo, k, cari_id=m2, vade=g + timedelta(days=3),
+        teslimat=satis.TeslimatGirdisi(planlanan_tarih=g + timedelta(days=9),
+                                       adres="Örnek Rezidans A Blok D:5"),
+        satirlar=[{"varyant_id": v["koltuk_krem"], "adet": 1, "birim_fiyat": 24500}])
     tahsilat.tahsilat(repo, k, cari_id=m1, tutar=5000, odeme_hesabi="BANKA")
     gider.gider(repo, k, kategori="Elektrik", tutar=1850, odeme_hesabi="BANKA")
+    gider.gider(repo, k, kategori="Nakliye", tutar=1500, odeme_hesabi="NAKIT",
+                aciklama="Koltuk taşıma", daire_islem_id=daire_satisi)
     return {s: len(repo.read(s)) for s in schema.SEKMELER}
 
 

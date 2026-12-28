@@ -12,7 +12,7 @@ def test_kuru_calistirma_yazmaz(capsys):
 
 def test_demo_verisi_tutarli_ve_sahte(repo):
     sayilar = seed_demo.demo_veri_yukle(repo)
-    assert sayilar[schema.TAKSITLER] == 7 and sayilar[schema.TESLIMATLAR] == 1
+    assert sayilar[schema.TAKSITLER] == 7 and sayilar[schema.TESLIMATLAR] == 2
     for c in cari.cari_listesi(repo):
         assert c.cari_id == schema.PERAKENDE_CARI_ID or c.ad.startswith("Örnek")
         assert c.telefon in ("", "05550000001", "05550000002")

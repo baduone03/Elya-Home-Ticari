@@ -115,7 +115,7 @@ def test_satis_once_musteri_sonra_urun_ve_yalniz_acik_hesap(at):
     at.button(key=f"sil_sat_{v3}").click().run()
     assert [x["varyant_id"] for x in at.session_state["sepet_satis"]] == [v1, v2]
     # Ödeme şekli seçimi yok (yalnızca açık hesap); peşin/taksit/peşinat/vade yok
-    assert not at.radio and not at.date_input
+    assert not at.radio and [x.key for x in at.date_input] == ["sat_teslim"]   # vade sorulmaz
     assert not [x for x in at.number_input if "taksit" in x.key]
     assert "sat_pesinat" not in [x.key for x in at.text_input]
     metin = " ".join(x.value for x in at.markdown)
@@ -1216,20 +1216,20 @@ def test_stok_acik_giris(at):
 def test_raporlar_favoriler_sekmesi(at):
     at.switch_page("views/raporlar.py").run()
     _hatasiz(at)
-    assert [t.label for t in at.tabs] == ["Özet", "Favoriler"]
-    govde = "".join(h.proto.body for h in at.tabs[1].get("html"))
+    assert [t.label for t in at.tabs] == ["Özet", "Daireler", "Favoriler"]
+    govde = "".join(h.proto.body for h in at.tabs[2].get("html"))
     assert "Ayın favori ürünü" in govde and "Ayın müşterisi" in govde
     # Satışsız ayda da tüm başlıklar durur, karşılığında "Veri yok" yazar
     yil = at.selectbox(key="rapor_yil")
     yil.set_value(int(yil.options[-1])).run()
     _hatasiz(at)
-    govde = "".join(h.proto.body for h in at.tabs[1].get("html"))
+    govde = "".join(h.proto.body for h in at.tabs[2].get("html"))
     for baslik in ("Ayın favori ürünü", "En çok kazandıran", "Favori renk", "Ayın müşterisi",
                    "En iyi gün"):
         assert baslik in govde
     assert govde.count("Veri yok") == 10   # favori ürün + 4 kart + 5 ürün satırı
-    assert at.tabs[1].dataframe[0].value["Müşteri"].tolist() == ["Veri yok"]
-    assert not at.tabs[1].info
+    assert at.tabs[2].dataframe[0].value["Müşteri"].tolist() == ["Veri yok"]
+    assert not at.tabs[2].info
 
 
 def test_ayarlardan_satis_fis_no_sifirlama(at):
@@ -1364,3 +1364,108 @@ def test_hizmet_ekleme_ekrani(at):
     at.selectbox(key="urun_duzenle_sec").set_value(v.varyant_id).run()
     _hatasiz(at)
     assert not any("renk ekle" in e.label or "Birlikte düşen" in e.label for e in at.expander)
+
+
+def _satis_ekrani_dolu(at, R):
+    """Müşteri + bir ürün + ödeme şekli seçilmiş satış ekranı."""
+    at.switch_page("views/islem_gir.py").run()
+    vid = _sepete_ekle(at, R)
+    at.selectbox(key="sat_odeme_sekli").set_value("NAKIT").run()
+    _hatasiz(at)
+    return vid
+
+
+def test_satista_daire_ve_teslim(at):
+    from datetime import timedelta
+
+    from services import teslimat
+    from utils.tarih import bugun, gosterim
+    R = at.session_state["repo"]
+    m = _musteri(R)
+    _satis_ekrani_dolu(at, R)
+    assert not _dugme(at, "Satışı kaydet").disabled       # daire isteğe bağlı
+    gun = bugun() + timedelta(days=5)
+    at.date_input(key="sat_teslim").set_value(gun).run()
+    assert _dugme(at, "Satışı kaydet").disabled           # tarih var, daire yok
+    assert any("dairenin adını" in w.value for w in at.warning)
+    at.text_input(key="sat_daire").input("Deneme Evleri <b>7</b>").run()
+    at.switch_page("views/kasa.py").run()                 # sayfa değişince korunur
+    at.switch_page("views/islem_gir.py").run()
+    _hatasiz(at)
+    onizleme = next(e for e in at.expander if "Fatura önizlemesi" in e.label)
+    html = onizleme.get("html")[0].proto.body
+    assert "Daire: Deneme Evleri &lt;b&gt;7&lt;/b&gt;" in html
+    assert f"Teslim tarihi: {gosterim(gun)}" in html
+    _dugme(at, "Satışı kaydet").click().run()
+    _hatasiz(at)
+    assert any("Deneme Evleri" in c.value for c in at.caption)
+    t = next(t for t in teslimat.bekleyenler(R) if t.adres.startswith("Deneme Evleri"))
+    assert (t.cari_id, t.planlanan_tarih, t.islem_id) \
+        == (m, gun, at.session_state["satis_ozet"]["islem"])
+    _dugme(at, "Yeni satış").click().run()                # sonraki satışa taşınmaz
+    _satis_ekrani_dolu(at, R)
+    assert at.text_input(key="sat_daire").value == ""
+    assert at.date_input(key="sat_teslim").value is None
+    # Ana Sayfa kartı
+    at.switch_page("views/ana_sayfa.py").run()
+    _hatasiz(at)
+    ana = " ".join(str(h.proto.body) for h in at.get("html"))
+    assert "Teslim edilecek daireler" in ana and "5 gün kaldı" in ana
+    assert "Deneme Evleri &lt;b&gt;7&lt;/b&gt;" in ana
+
+
+def test_dairesiz_satista_teslimat_yazilmaz(at):
+    R = at.session_state["repo"]
+    n = len(R.read(schema.TESLIMATLAR))
+    _satis_ekrani_dolu(at, R)
+    _dugme(at, "Satışı kaydet").click().run()
+    _hatasiz(at)
+    assert len(R.read(schema.TESLIMATLAR)) == n
+
+
+def test_gider_daireye_yazilir(at):
+    from services import teslimat
+    R = at.session_state["repo"]
+    d = teslimat.daireler(R)[0]
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    _hatasiz(at)
+    kutu = next(s for s in at.selectbox if s.label == "Hangi dairenin gideri?")
+    assert kutu.value is None                             # boşsa genel gider
+    kutu.set_value(d.teslimat.islem_id).run()
+    next(t for t in at.text_input if t.label.startswith("Tutar")).input("750").run()
+    _dugme(at, "Gideri kaydet").click().run()
+    _hatasiz(at)
+    assert teslimat.daireler(R)[0].kar == d.kar - 750
+    assert any(d.ad in str(x) for x in at.dataframe[0].value["Açıklama"])
+    assert next(s for s in at.selectbox if s.label == "Hangi dairenin gideri?").value is None
+
+
+def test_raporlar_daireler_sekmesi(at, monkeypatch):
+    from services import teslimat
+    from utils.para import tl
+    R = at.session_state["repo"]
+    from views import daire as daire_ekrani
+    monkeypatch.setattr(daire_ekrani, "secimli_tablo", _ilk_satir_secili)
+    at.switch_page("views/raporlar.py").run()
+    _hatasiz(at)
+    d = teslimat.daireler(R)[0]
+    tablo = at.tabs[1].dataframe[0].value
+    assert tablo["Daire"].tolist() == [x.ad for x in teslimat.daireler(R)]
+    assert tablo["Kâr"][0] == tl(d.kar)
+    at.button(key="daire_teslim").click().run()
+    _hatasiz(at)
+    t = next(x for x in teslimat.teslimatlar(R) if x.teslimat_id == d.teslimat.teslimat_id)
+    assert t.durum == "TESLIM_EDILDI"
+    at.segmented_control(key="daire_suzgec").set_value("teslim").run()
+    assert at.tabs[1].dataframe[0].value["Daire"].tolist() == [d.ad]
+    at.button(key="daire_geri").click().run()
+    _hatasiz(at)
+    assert d.ad in [x.adres for x in teslimat.bekleyenler(R)]
+
+
+def _ilk_satir_secili(df, ad, *, tek=False, **kw):
+    """AppTest tabloda satır seçemez: ilk satır seçilmiş gibi davranır."""
+    import streamlit as st
+    st.dataframe(df, hide_index=True)
+    return [0]

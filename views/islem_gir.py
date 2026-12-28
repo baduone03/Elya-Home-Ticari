@@ -42,12 +42,14 @@ from views.ortak import (
     kayit_sonucu_goster,
     kullanici,
     metrik,
+    ozet_kutusu,
     pdf_paylas,
     repo,
     silinebilir_tablo,
     tutar_girisi,
     kutuya_git,
 )
+from views.daire import daire_alani, daire_sec
 from views.paket import (
     SAT_PAKET_SEC, eksik_urunler, paket_hazir, paket_sepeti, paket_toplami, paket_var_mi,
 )
@@ -252,15 +254,6 @@ SAT_SEPET = "sepet_satis"
 ALIS_SEPET = "sepet_alis"
 
 
-def ozet_kutusu(satirlar: list[tuple[str, str]], son: tuple[str, str], key: str) -> None:
-    """Toplam / önceki / sonraki bakiye kutusu (yalnızca sayılar ve sabit metin)."""
-    govde = "".join(f"<div class='oz-s'><span>{a}</span><span>{b}</span></div>"
-                    for a, b in satirlar)
-    with st.container(border=True, key=key):
-        st.markdown(f"{govde}<div class='oz-s oz-son'><span>{son[0]}</span>"
-                    f"<span>{son[1]}</span></div>", unsafe_allow_html=True)
-
-
 def musteri_borc_metni(bakiye: Decimal) -> tuple[str, str]:
     """Müşteri bakiyesi günlük dille: ("borcu", tutar) / ("alacağı", tutar)."""
     return ("alacağı", tl(-bakiye)) if bakiye < 0 else ("borcu", tl(bakiye))
@@ -369,6 +362,7 @@ def satis_ekrani() -> None:
     if toplam is not None:
         toplam += paket_toplami(paketler)
     odeme_sekli = None
+    daire, teslim, daire_tamam = "", None, True
     if dolu:
         sekiller = schema.FIS_ODEME_SEKILLERI
         st.session_state.setdefault("sat_odeme_sekli", None)
@@ -377,6 +371,7 @@ def satis_ekrani() -> None:
             placeholder="Ödeme şeklini seçin…", format_func=lambda k: sekiller.get(k, str(k)),
             help="Fişte yazar. Kasaya ya da bankaya para girmez; satış müşterinin borcuna "
                  "eklenir. Para gelince Tahsilat ekranından girin.")
+        daire, teslim, daire_tamam = daire_alani(bool(paketler))
     if toplam is not None:
         sonra = onceki + toplam
         ne2, tutar2 = musteri_borc_metni(sonra)
@@ -390,7 +385,8 @@ def satis_ekrani() -> None:
             st.text_input("Not", key="sat_aciklama", placeholder="ör. teslim cumartesi")
         if toplam is not None:
             fatura_onizleme(satirlar, mmap[musteri].ad, onceki, tip="SATIS", paketler=paketler,
-                            odeme_sekli=schema.FIS_ODEME_SEKILLERI.get(odeme_sekli, ""))
+                            odeme_sekli=schema.FIS_ODEME_SEKILLERI.get(odeme_sekli, ""),
+                            daire=dokum.daire_bilgisi(daire, teslim))
 
     g = st.session_state
 
@@ -402,6 +398,8 @@ def satis_ekrani() -> None:
                                       vade=bugun() + timedelta(days=gun or 30), vade_gun=gun,
                                       fis_odeme_sekli=odeme_sekli or "",
                                       aciklama=g.get("sat_aciklama", ""),
+                                      teslimat=satis.TeslimatGirdisi(
+                                          planlanan_tarih=teslim, adres=daire) if daire else None,
                                       eksi_stok_izni=EKSI_STOK_IZNI, islem_id=kimlik)
 
     def basari(iid):
@@ -422,7 +420,7 @@ def satis_ekrani() -> None:
         with c2:
             kayit_dugmesi("satis", "✔ Satışı kaydet", kaydet_satis, tur="SATIS",
                           hazir=(dolu and toplam is not None and bool(odeme_sekli)
-                                 and paket_hazir(paketler)
+                                 and paket_hazir(paketler) and daire_tamam
                                  and not degisiyor
                                  and not parca_eksik(satirlar)), basari=basari,
                           temizle=satis_temizle, durum_sorgu=sorgu)
@@ -430,7 +428,7 @@ def satis_ekrani() -> None:
 
 def fatura_onizleme(satirlar: list[dict], cari_ad: str, onceki: Decimal, *, tip: str,
                     pesin: bool = False, odeme_sekli: str = "",
-                    paketler: list[dict] = ()) -> None:
+                    paketler: list[dict] = (), daire: list[tuple[str, str]] = ()) -> None:
     """Kaydetmeden önce fişin görünümü: PDF ile aynı bilgiler (kayıt yazmaz)."""
     adlar = {v.varyant_id: kisa_ad(v) for v in aktif_varyantlar}
     kalemler = [dokum.UrunSatiri(
@@ -442,7 +440,7 @@ def fatura_onizleme(satirlar: list[dict], cari_ad: str, onceki: Decimal, *, tip:
     with st.expander("🧾 Fatura önizlemesi"):
         st.html(fis_pdf.onizleme_html(
             cari_ad, kalemler, onceki, bugun(), tip=tip, pesin=pesin, fis_no=dokum.siradaki_fis_no(R, tip),
-            vade_gun=AYAR.satis_vade_gun, odeme_sekli=odeme_sekli))
+            vade_gun=AYAR.satis_vade_gun, odeme_sekli=odeme_sekli, daire=daire))
 
 
 def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) -> None:
@@ -473,6 +471,8 @@ def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) 
     if veresiye:
         st.caption(f"Tedarikçiye borcumuza eklendi: {tl(i.toplam)}" if alis_mi else
                    f"Müşterinin hesabına borç yazıldı: {tl(i.toplam)}")
+    if i.daire:
+        st.caption(" · ".join(f"{k}: {v}" for k, v in i.daire))
     if i.aciklama:
         st.caption(f"Açıklama: {i.aciklama}")
 
@@ -635,6 +635,7 @@ def gider_ekrani() -> None:
                             help="Kategoriler Ayarlar ekranından düzenlenir.")
     tutar_g = tutar_girisi("Tutar *", key=f"gid_tutar_{v}")
     hesap_g, asim_g, karsi_g = cikis_hesabi_sec("Ödeme hesabı *", f"gid_hesap_{v}", tutar_g)
+    daire_g = daire_sec(f"gid_daire_{v}")
     aciklama_g = st.text_input("Açıklama", key=f"gid_aciklama_{v}")
     with alt_cubuk("gider"):
         kayit_dugmesi(
@@ -642,6 +643,7 @@ def gider_ekrani() -> None:
             lambda kimlik: gider.gider(R, K, kategori=kategori, tutar=tutar_g, odeme_hesabi=hesap_g,
                                         banka_id=banka_degeri(f"gid_hesap_{v}_banka", hesap_g),
                                        aciklama=aciklama_g, aktarim_cari_id=karsi_g,
+                                       daire_islem_id=daire_g,
                                        islem_id=kimlik),
             tur="GIDER", hazir=tutar_g > 0 and not asim_g,
             basari=lambda iid: (f"Gider kaydedildi — İşlem no: {iid} — {kategori} {tl(tutar_g)} "

@@ -577,8 +577,11 @@ def gider_listesi(repo: Repo, baslangic: date | None = None,
     banka_ad = {str(b["banka_id"]): metin(b["ad"]) for b in repo.read(schema.BANKALAR)}
     bankasi = {str(k["islem_id"]): metin(k.get("banka_id", ""))
                for k in repo.read(schema.KASA_HAREKETLERI) if metin(k.get("banka_id", ""))}
+    # Dairenin gideri: açıklamanın başında dairenin adı
+    daire_ad = {str(t["islem_id"]): metin(t["adres"]) for t in repo.read(schema.TESLIMATLAR)}
     sonuc = []
     for i in giderler:
+        daire = daire_ad.get(metin(i.get("daire_islem_id")), "")
         iid, hesap = str(i["islem_id"]), metin(i["odeme_hesabi"])
         bid = bankasi.get(iid, "")
         if hesap == schema.CARI_AKTARIM:
@@ -591,8 +594,8 @@ def gider_listesi(repo: Repo, baslangic: date | None = None,
             nasil = kart.hesap_adi(repo, hesap)
         sonuc.append(GiderSatiri(
             islem_id=iid, tarih=str(i["tarih"]), kategori=metin(i["gider_kategori"]) or "Diğer",
-            tutar=yuvarla(i["toplam"]), nasil=nasil, aciklama=metin(i["aciklama"]),
-            hesap=hesap))
+            tutar=yuvarla(i["toplam"]), nasil=nasil, hesap=hesap,
+            aciklama=" — ".join(x for x in (daire and f"🏠 {daire}", metin(i["aciklama"])) if x)))
     sonuc.sort(key=lambda g: g.tarih, reverse=True)
     return sonuc
 

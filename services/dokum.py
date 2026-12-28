@@ -57,6 +57,18 @@ def paket_icerigi(kalemler: list[tuple[str, int]], paket_adedi: int = 1) -> list
     return [ad if n == paket_adedi else f"{n // paket_adedi} × {ad}" for ad, n in toplam.items()]
 
 
+def daire_bilgisi(daire: str, planlanan=None, teslim=None) -> list[tuple[str, str]]:
+    """Fişte müşteri adının altında: daire ve teslim günü (belliyse)."""
+    if not metin(daire):
+        return []
+    sonuc = [("Daire", metin(daire))]
+    if gosterim(teslim):
+        sonuc.append(("Teslim edildi", gosterim(teslim)))
+    elif gosterim(planlanan):
+        sonuc.append(("Teslim tarihi", gosterim(planlanan)))
+    return sonuc
+
+
 def _urun_satirlari(satirlar: list[dict], paketler: list[dict],
                     varyant_ad: dict[str, str]) -> list[UrunSatiri]:
     """İşlemin fiş kalemleri: önce paketler (tek kalem + içindekiler), sonra tek ürünler."""
@@ -118,6 +130,8 @@ class DokumIslemi:
     fis_odeme_sekli: str = ""   # satışta seçilen ödeme şeklinin adı ("Nakit"); bilgi amaçlı
     # Cariye aktarılan tahsilat: [("Kime / virman", …), ("Ödeme şekli", …)]; fişte yazar
     aktarim: list[tuple[str, str]] = field(default_factory=list)
+    # Satışın dairesi: [("Daire", …), ("Teslim tarihi", …)]; fişte müşterinin altında yazar
+    daire: list[tuple[str, str]] = field(default_factory=list)
     fis_adi: str = ""           # fişteki tutar şeridi: "Tahsilat / Kredi kartı" (yoksa tip_ad)
 
 
@@ -255,6 +269,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
                               grupla(schema.CARI_HAREKETLERI))
     kart_h = grupla(schema.KART_HAREKETLERI)
     satis_paketleri = grupla(schema.SATIS_PAKETLERI)
+    teslimatlar = grupla(schema.TESLIMATLAR)
     kart_ad = {str(k["kart_id"]): metin(k["ad"]) for k in repo.read(schema.KREDI_KARTLARI)}
     banka_ad = {str(b["banka_id"]): metin(b["ad"]) for b in repo.read(schema.BANKALAR)}
 
@@ -340,6 +355,7 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
         odeme_sekli = _odeme_sekli(tip, len(taksitler), odemeler)
         tip_ad = TIP_AD.get(tip, tip)
         toplam_g, urunler_g, taksitler_g = yuvarla(i["toplam"]), satirlar[iid], taksitler
+        teslimat = teslimatlar[iid][-1] if teslimatlar[iid] and not gelen else {}
         aktarim = []
         if metin(i.get("odeme_hesabi")) == schema.CARI_AKTARIM:
             karsi_ad = ", ".join(cari_ad.get(x, "?") for x in diger)
@@ -392,6 +408,8 @@ def cari_dokumu(repo: Repo, cari_id: str, baslangic: date | None = None,
             fis_odeme_sekli=schema.FIS_ODEME_ADLARI.get(
                 metin(i.get("fis_odeme_sekli")), "") if urunler_g else "",
             aktarim=aktarim,
+            daire=daire_bilgisi(teslimat.get("adres"), teslimat.get("planlanan_tarih"),
+                                teslimat.get("teslim_tarihi")),
             fis_adi=(tahsilat_adi(i.get("odeme_hesabi")) if tip == "TAHSILAT" and not gelen
                      else tip_ad),
         ))
@@ -595,6 +613,7 @@ class HesapSatiri:
     kalan: Decimal      # işlemden sonraki bakiye (borç − alacak)
     iptal: bool = False
     fis_no: str = ""
+    daire: str = ""
 
 
 @dataclass
@@ -646,11 +665,12 @@ _PARA_ISLEMLERI = ("Tahsilat", "Ödeme", "İade", "Cariden aktarım")
 
 
 def satir_aciklamasi(s: "HesapSatiri") -> str:
-    """Ekstre "Açıklama" sütunu: satış/alış/iadede fiş numarası ("0012 nolu satış"; ürünler
-    fişte yazar), diğerlerinde açıklama; para hareketinde nereden/nereye önde
+    """Ekstre "Açıklama" sütunu: satış/alış/iadede fiş numarası ("0012 nolu satış", dairesi
+    varsa yanında; ürünler fişte yazar), diğerlerinde açıklama; para hareketinde nereden/nereye önde
     (cariye aktarılan tahsilatta iki caride de "Selim → Örnek Metal (Kredi kartı)")."""
     if s.fis_no:
-        return f"{s.fis_no} nolu {s.islem.split(' · ')[-1].lower()}"
+        ad = f"{s.fis_no} nolu {s.islem.split(' · ')[-1].lower()}"
+        return f"{ad} · {s.daire}" if s.daire else ad
     icerik = s.icerik
     if s.nasil and s.islem.split(" · ")[-1] in _PARA_ISLEMLERI and s.nasil not in icerik:
         return f"{s.nasil} — {icerik}" if icerik else s.nasil
@@ -687,7 +707,7 @@ def hesap_hareketleri(repo: Repo, cari_id: str, baslangic: date | None = None,
         satirlar.append(HesapSatiri(
             islem_id=i.islem_id, tarih=i.tarih, islem=fiil, icerik=icerik, nasil=i.odeme_sekli,
             sol=yuvarla(sol), sag=yuvarla(sag), kalan=i.bakiye, iptal=i.iptal,
-            fis_no=i.fis_no))
+            fis_no=i.fis_no, daire=i.daire[0][1] if i.daire else ""))
     return HesapHareketleri(
         cari_ad=d.cari_ad, cari_tip=d.cari_tip,
         sol_baslik="Satış / borç" if musteri else "Alış / borç",
@@ -742,6 +762,7 @@ def fis_html(d: Dokum, i: DokumIslemi) -> str:
         f"<title>{_e(baslik)} — {_e(d.cari_ad)}</title><style>{_CSS}</style></head><body>",
         f"<div class='ust'><div><h1>{marka_html('20px', '44px')}</h1><div class='kucuk'>{_e(baslik)}</div></div>",
         f"<div style='text-align:right'><div><b>{_e(d.cari_ad)}</b></div>",
+        *(f"<div class='kucuk'>{_e(k)}: {_e(v)}</div>" for k, v in i.daire),
         f"<div class='kucuk'>{_e(gosterim(i.tarih))}</div>",
         f"<div class='kucuk'>Fiş no: {_e(i.fis_no)}</div>" if i.fis_no else "",
         "</div></div>",

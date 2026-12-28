@@ -160,6 +160,14 @@ def onizleme(repo: Repo, islem_id: str) -> IptalOnizleme:
                   "para geri verilirse İşlem Gir > Müşteriye iade ile kaydedin.")
         if tip == "SATIS" and any(metin(t["durum"]) == "TESLIM_EDILDI" for t in teslimatlar):
             o.uyarilar.append("Ürün teslim edilmiş görünüyor; iptalde stok geri eklenecek.")
+        if tip == "SATIS":
+            daire_gider = [g for g in repo.read(schema.ISLEMLER)
+                           if metin(g.get("daire_islem_id")) == iid and not aktif_mi(g["iptal"])]
+            if daire_gider:
+                o.uyarilar.append(
+                    f"Bu daireye yazılmış {len(daire_gider)} gider "
+                    f"({tl(sum((yuvarla(g['toplam']) for g in daire_gider), SIFIR))}) silinmez, "
+                    "genel gider olarak kalır; gerekiyorsa ayrıca silin.")
     if tip == "ALIS":
         o.uyarilar.append("Varyantların alış fiyatı bu alıştan önceki değere otomatik dönmez; "
                           "gerekirse Stok ekranından düzeltin.")

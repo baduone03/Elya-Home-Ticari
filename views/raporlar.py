@@ -8,6 +8,7 @@ from core.repo import RepoHatasi
 from services import rapor
 from utils.para import tl
 from utils.tarih import bugun, gosterim, simdi
+from views.daire import daire_sekmesi
 from views.ortak import bekleyen_bildirimi_goster, metrik, repo
 
 bekleyen_bildirimi_goster()
@@ -25,7 +26,10 @@ ay = c2.selectbox("Ay", list(range(1, 13)), index=g.month - 1, key="rapor_ay",
                   format_func=lambda a: AYLAR[a - 1])
 bas, bit = rapor.ay_araligi(yil, ay)
 
-tab_ozet, tab_favori = st.tabs(["Özet", "Favoriler"], key="rapor_sekme")
+tab_ozet, tab_daire, tab_favori = st.tabs(["Özet", "Daireler", "Favoriler"], key="rapor_sekme")
+
+with tab_daire:
+    daire_sekmesi()
 
 with tab_ozet:
     o = rapor.donem_ozeti(R, bas, bit)

@@ -159,11 +159,20 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
     pdf.cell(genislik * 0.65, 6, d.cari_ad)
     pdf.set_font("DejaVu", "", 10)
     pdf.cell(genislik * 0.35, 6, gosterim(i.tarih), align="R", new_x="LMARGIN", new_y="NEXT")
+    ust = pdf.get_y()
     if i.fis_no:
         pdf.set_font("DejaVu", "B", 9)
         pdf.set_text_color(*_VURGU)
         pdf.cell(genislik, 5, f"Fiş No: {i.fis_no}", align="R", new_x="LMARGIN", new_y="NEXT")
         pdf.set_text_color(0, 0, 0)
+    if i.daire:   # satışın dairesi ve teslim günü: solda, Fiş No'nun hizasında
+        alt = pdf.get_y()
+        pdf.set_y(ust)
+        pdf.set_font("DejaVu", "", 9)
+        for etiket, deger in i.daire:
+            pdf.multi_cell(genislik * 0.7, 5, f"{etiket}: {deger}", align="L",
+                           new_x="LMARGIN", new_y="NEXT")
+        pdf.set_y(max(alt, pdf.get_y()))
     pdf.ln(4)
 
     if i.iptal:
@@ -287,11 +296,13 @@ def fis_pdf(d: Dokum, i: DokumIslemi) -> bytes:
 def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
                   tip: str = "SATIS", pesin: bool = False, fis_no: str = "",
                   vade_gun: int = 0, odeme_sekli: str = "", tutar=None,
-                  aktarim: list[tuple[str, str]] = (), serit_adi: str = "") -> str:
+                  aktarim: list[tuple[str, str]] = (), serit_adi: str = "",
+                  daire: list[tuple[str, str]] = ()) -> str:
     """Kaydedilmemiş satış / alış / iade / tahsilatın fiş önizlemesi: PDF fişiyle aynı düzen ve aynı
     bilgiler. Hiçbir kayıt yazmaz; `onceki` carinin şu anki bakiyesidir. Peşin alışta
     hesap değişmediği için PDF'teki gibi hesap durumu yazılmaz. Tahsilatta ürün yoktur,
     `tutar` verilir; cariye aktarılıyorsa `aktarim` (dokum.aktarim_bilgisi) de yazar.
+    `daire`: satışın dairesi ve teslim tarihi (dokum.daire_bilgisi), müşteri adının altında.
     `serit_adi`: tutar şeridindeki ad ("Tahsilat / Kredi kartı", dokum.tahsilat_adi)."""
     musteri = tip in ("SATIS", "SATIS_IADE", "TAHSILAT")
     borc_yazar = tip in ("SATIS", "ALIS_IADE")   # cari borç; diğerleri cari alacak
@@ -338,7 +349,9 @@ def onizleme_html(cari_ad: str, urunler: list[UrunSatiri], onceki, tarih, *,
         + marka_html() +
         f"<b style='color:{vurgu}'>{_buyuk(FIS_BASLIKLARI.get(tip, ad))}</b></div>"
         "<div style='display:flex;justify-content:space-between;gap:.5rem;margin:.6rem 0'>"
-        f"<div><b style='overflow-wrap:anywhere'>{escape(cari_ad)}</b></div>"
+        f"<div><b style='overflow-wrap:anywhere'>{escape(cari_ad)}</b>"
+        + "".join(f"<div style='font-size:.78rem;overflow-wrap:anywhere'>{escape(k)}: "
+                  f"{escape(v)}</div>" for k, v in daire) + "</div>"
         f"<div style='text-align:right;white-space:nowrap'>{gosterim(tarih)}"
         + (f"<div style='color:{vurgu};font-weight:700;font-size:.8rem'>Fiş No: {escape(fis_no)}"
            "</div>" if fis_no else "") + "</div></div>"

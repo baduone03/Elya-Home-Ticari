@@ -784,6 +784,15 @@ _PAYLAS_JS = """
 """
 
 
+def ozet_kutusu(satirlar: list[tuple[str, str]], son: tuple[str, str], key: str) -> None:
+    """Toplam / önceki / sonraki bakiye kutusu (yalnızca sayılar ve sabit metin)."""
+    govde = "".join(f"<div class='oz-s'><span>{a}</span><span>{b}</span></div>"
+                    for a, b in satirlar)
+    with st.container(border=True, key=key):
+        st.markdown(f"{govde}<div class='oz-s oz-son'><span>{son[0]}</span>"
+                    f"<span>{son[1]}</span></div>", unsafe_allow_html=True)
+
+
 def pdf_paylas(pdf: bytes, ad: str, key: str, *, telefon: str = "",
                etiket: str = "📲 PDF'i WhatsApp'tan gönder") -> None:
     """WhatsApp'tan PDF gönderme düğmesi + "⬇ PDF indir".

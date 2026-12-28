@@ -33,8 +33,8 @@ from utils.tarih import iso_zaman, tarih_coz
 
 @dataclass
 class TeslimatGirdisi:
-    planlanan_tarih: date
-    adres: str = ""          # boşsa carinin adresi kullanılır
+    planlanan_tarih: date | None = None   # belli değilse boş
+    adres: str = ""          # daire (ör. "Park Evleri B-12"); boşsa carinin adresi kullanılır
     montaj: bool = False
     notlar: str = ""
 
@@ -314,14 +314,12 @@ def acik_hesap_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str, vade
 
 
 def _teslimat_kaydi(t: TeslimatGirdisi, islem_id: str, musteri: dict) -> dict:
-    planlanan = tarih_coz(t.planlanan_tarih)
-    if planlanan is None:
-        raise IsKuraliHatasi("Teslimat tarihi seçin.")
     adres = metin(t.adres) or metin(musteri.get("adres"))
     if not adres:
-        raise IsKuraliHatasi("Teslimat için adres girin (müşterinin kayıtlı adresi yok).")
+        raise IsKuraliHatasi("Dairenin adını ya da adresini yazın.")
     return {
         "teslimat_id": yeni_id("teslimat"), "islem_id": islem_id,
-        "cari_id": musteri["cari_id"], "planlanan_tarih": planlanan, "adres": adres,
+        "cari_id": musteri["cari_id"], "adres": adres,
+        "planlanan_tarih": tarih_coz(t.planlanan_tarih) or "",
         "montaj": int(bool(t.montaj)), "durum": "BEKLIYOR", "notlar": metin(t.notlar),
     }

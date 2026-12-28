@@ -44,6 +44,7 @@ SEKMELER: dict[str, list[str]] = {
         "iptal", "iptal_ref",
         "vade_gun",  # fişte yazan ödeme vadesi (gün); sonradan eklendi, eskilerde boş
         "fis_odeme_sekli",  # satışta FIS_ODEME_SEKILLERI, cariye aktarımlı tahsilatta AKTARIM_ODEME_SEKILLERI; bilgi
+        "daire_islem_id",  # giderde: hangi dairenin (satışın) gideri; genel giderde boş
     ],
     ISLEM_SATIRLARI: [
         "satir_id", "islem_id", "varyant_id", "adet", "birim_fiyat", "birim_maliyet",
@@ -62,9 +63,11 @@ SEKMELER: dict[str, list[str]] = {
         "taksit_id", "islem_id", "cari_id", "sira", "vade", "tutar", "odenen",
         "durum", "son_odeme_tarihi",
     ],
+    # Elya Home'da teslimat = daire: `adres` dairenin adıdır (ör. Park Evleri B-12)
     TESLIMATLAR: [
         "teslimat_id", "islem_id", "cari_id", "planlanan_tarih", "adres",
         "montaj", "durum", "notlar",
+        "teslim_tarihi",  # gerçekten teslim edildiği gün
     ],
     # Bir tahsilatın hangi taksite ne kadar uygulandığı (iptalde geri alınır)
     TAHSILAT_DAGITIMLARI: ["dagitim_id", "islem_id", "taksit_id", "tutar"],

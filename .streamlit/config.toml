@@ -1,0 +1,16 @@
+[theme]
+base = "light"
+primaryColor = "#2B2B2E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#FBF5E8"
+textColor = "#1F1F21"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# static/ klasörü (uygulama simgesi, manifest) /app/static/ altından sunulur
+enableStaticServing = true

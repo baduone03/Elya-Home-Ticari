@@ -1567,3 +1567,31 @@ def test_ayarlarda_pos_taksit_sayisi_artar_azalir(at):
     at.button(key="pos_kaydet").click().run()
     _hatasiz(at)
     assert len(ayarlar.oku(R).pos_oranlari) == 6
+
+
+def test_teslim_listesi_ekranda_isaretlenir_ve_ana_sayfada_gorunur(at, monkeypatch):
+    from services import teslimat
+    from views import daire as daire_ekrani
+    monkeypatch.setattr(daire_ekrani, "secimli_tablo", _ilk_satir_secili)
+    R = at.session_state["repo"]
+    d = teslimat.daireler(R)[0]
+
+    def kutular():
+        return [s for s in at.selectbox if (s.key or "").startswith("teslim_durum_")]
+
+    at.switch_page("views/raporlar.py").run()
+    _hatasiz(at)
+    n = len(kutular())
+    assert n and at.button(key="teslim_liste_kaydet").disabled
+    kutular()[0].set_value("EKSIK").run()
+    next(t for t in at.text_input if (t.key or "").startswith("teslim_notu_")).input("<b>kırık</b>").run()
+    assert at.button(key="daire_teslim").disabled            # önce liste kaydedilir
+    at.button(key="teslim_liste_kaydet").click().run()
+    _hatasiz(at)
+    at.button(key="daire_teslim").click().run()
+    _hatasiz(at)
+    at.switch_page("views/ana_sayfa.py").run()
+    _hatasiz(at)
+    ana = " ".join(str(h.proto.body) for h in at.get("html"))
+    assert d.ad in ana and "Eksik var" in ana and "&lt;b&gt;kırık&lt;/b&gt;" in ana
+    assert f"{n - 1} / {n} ürün teslim edildi" in ana

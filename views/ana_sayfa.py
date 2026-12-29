@@ -32,15 +32,28 @@ st.html("""
 
 # --- Teslim edilecek daireler ----------------------------------------------------
 g = bugun()
-daireler = teslimat.bekleyenler(R)      # en yakın teslim önce, tarihsizler sonda
-geciken = any(t.gecikmis(g) for t in daireler)
-teslim = "".join(
-    f'<div class="ey-satir"><span class="ad">{html.escape(t.adres)}'
-    f'<small class="alt">{html.escape(t.cari_ad)}</small></span>'
-    f'<span class="gun{" eksi" if t.gecikmis(g) else ""}">'
-    f'{gosterim(t.planlanan_tarih) or "Tarih verilmedi"}'
-    + (f'<small class="alt">{t.kalan_gun(g)}</small>' if t.planlanan_tarih else "")
-    + '</span></div>' for t in daireler) or '<div class="ey-bos">✓ Teslim bekleyen daire yok</div>'
+daireler = teslimat.acik_daireler(R)    # en yakın teslim önce; sonda eksiği kalan teslimler
+geciken = any(t.gecikmis(g) or not t.bekliyor for t, _ in daireler)
+
+
+def daire_satiri(t: teslimat.TeslimatSatiri, kalemler: list[teslimat.TeslimKalemi]) -> str:
+    if t.bekliyor:
+        gun = gosterim(t.planlanan_tarih) or "Tarih verilmedi"
+        alt = t.kalan_gun(g) if t.planlanan_tarih else ""
+    else:
+        gun, alt = "Eksik var", f"Teslim: {gosterim(t.teslim_tarihi)}"
+    # Neden hâlâ açık: ürün ürün teslim listesinden (Raporlar > Daireler)
+    neden = "".join(f'<small class="alt{" eksik" if d == "EKSIK" else ""}">{html.escape(m)}</small>'
+                    for d, m in teslimat.acik_nedenleri(kalemler))
+    kirmizi = " eksi" if t.gecikmis(g) or not t.bekliyor else ""
+    return (f'<div class="ey-satir"><span class="ad">{html.escape(t.adres)}'
+            f'<small class="alt">{html.escape(t.cari_ad)}</small>{neden}</span>'
+            f'<span class="gun{kirmizi}">{gun}'
+            + (f'<small class="alt">{alt}</small>' if alt else "") + '</span></div>')
+
+
+teslim = "".join(daire_satiri(t, k) for t, k in daireler) \
+    or '<div class="ey-bos">✓ Teslim bekleyen daire yok</div>'
 
 # --- Kritik stok -----------------------------------------------------------------
 kritik = stok.kritik_varyantlar(R)
@@ -74,6 +87,7 @@ st.html(f"""
   .ey-satir .gun.eksi, .ey-satir .gun.eksi small {{ color: #b91c1c; }}
   .ey-satir small.alt {{ display: block; font-size: .85rem; }}
   .ey-satir small {{ font-weight: 400; color: #888; }}
+  .ey-satir small.eksik {{ color: #b91c1c; }}
   .st-key-geciken_kart {{ border-radius: 14px; background: #fff; padding: 0 0 10px; }}
   .ey-gbas {{ display: flex; justify-content: space-between; align-items: center;
               padding: 12px 16px; font-weight: 700; font-size: 1.05rem; background: #fdf8ee;

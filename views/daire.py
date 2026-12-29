@@ -69,6 +69,54 @@ def _teslim_metni(t: teslimat.TeslimatSatiri, g: date) -> str:
     return f"{gosterim(t.planlanan_tarih)} · {t.kalan_gun(g)}"
 
 
+def _teslim_listesi(t: teslimat.TeslimatSatiri) -> bool:
+    """Dairenin ürünleri ve durumları; kaydedilmemiş işaret varsa True."""
+    R, K = repo(), kullanici()
+    kalemler = teslimat.teslim_kalemleri(R, {t.islem_id: not t.bekliyor})[t.islem_id]
+    secenek = list(teslimat.KALEM_DURUM_AD) if t.bekliyor else ["TESLIM", "EKSIK"]
+    v = st.session_state.setdefault("teslim_surum", 0)
+    degisen: dict[str, tuple[str, str]] = {}
+    with st.expander("📋 Ürün ürün teslim listesi",
+                     expanded=t.bekliyor or any(k.durum == "EKSIK" for k in kalemler)):
+        biten = sum(k.durum == "TESLIM" for k in kalemler)
+        st.caption(f"{biten} / {len(kalemler)} ürün teslim edildi. Yalnızca takip içindir; "
+                   "stok ve para değişmez.")
+        # Telefonda uzun ürün adı kutuyu alt satıra itmesin: ad kendi içinde satır atlar
+        st.html("<style>[class*='st-key-teslimsatir_'] { flex-wrap: nowrap !important; }"
+                "[class*='st-key-teslimsatir_'] > :first-child { min-width: 0 !important;"
+                " flex: 1 1 0 !important; }</style>")
+        for k in kalemler:
+            # Durum anahtarda: teslim edilip geri alınan dairede kutu yeni durumla açılır
+            ek = f"{k.satir_id}_{int(t.bekliyor)}_{v}"
+            with st.container(key=f"teslimkalem_{ek}", gap="small", width=620):
+                with st.container(horizontal=True, vertical_alignment="center",
+                                  key=f"teslimsatir_{ek}"):
+                    st.html(f"<span style='overflow-wrap:anywhere'>{escape(k.ad)}</span>",
+                            width="stretch")
+                    durum = st.selectbox(
+                        f"{k.ad} durumu", secenek, index=secenek.index(k.durum),
+                        format_func=teslimat.KALEM_DURUM_AD.get, key=f"teslim_durum_{ek}",
+                        label_visibility="collapsed", width=165)
+                notu = ""
+                if durum == "EKSIK":
+                    notu = st.text_input(
+                        f"{k.ad} notu", value=k.notu, key=f"teslim_notu_{ek}", max_chars=120,
+                        placeholder="Ne eksik? ör. 1 tanesi kırık (isteğe bağlı)",
+                        label_visibility="collapsed").strip()
+            if (durum, notu) != (k.durum, k.notu if k.durum == "EKSIK" else ""):
+                degisen[k.satir_id] = (durum, notu)
+
+        def yaz():
+            teslimat.kalemleri_isaretle(R, K, t.teslimat_id, degisen)
+            st.session_state["teslim_surum"] = v + 1
+
+        if genis_dugme(f"Listeyi kaydet ({len(degisen)} değişiklik)" if degisen
+                       else "Listeyi kaydet", key="teslim_liste_kaydet", type="primary",
+                       disabled=not degisen):
+            kaydet("daire", yaz, basari="Teslim listesi kaydedildi.")
+    return bool(degisen)
+
+
 def _daire_detayi(d: teslimat.Daire, g: date) -> None:
     R, K, t = repo(), kullanici(), d.teslimat
     st.markdown(f"**Fiş No {d.fis_no}** · Satış {gosterim(d.satis_tarihi)}")
@@ -84,11 +132,16 @@ def _daire_detayi(d: teslimat.Daire, g: date) -> None:
         st.warning(f"Bu müşterinin {tl(d.iade)} satış iadesi var; iadeler dairenin kârından "
                    "düşülmez.")
     st.caption(dokum.bakiye_metni(d.bakiye, "MUSTERI"))
+    kayitsiz = _teslim_listesi(t)
     if t.bekliyor:
-        if genis_dugme("✔ Teslim edildi", key="daire_teslim", type="primary"):
+        st.caption("Önce teslim listesini kaydedin." if kayitsiz else
+                   "Daire bitince basın: eksik / hasarlı işaretlenmeyen tüm ürünler teslim "
+                   "edilmiş sayılır.")
+        if genis_dugme("✔ Daire teslim edildi", key="daire_teslim", type="primary",
+                       disabled=kayitsiz):
             kaydet("daire", lambda: teslimat.teslim_edildi(R, K, t.teslimat_id),
                    basari="Daire teslim edildi.")
-    elif genis_dugme("↩️ Teslimi geri al", key="daire_geri"):
+    elif genis_dugme("↩️ Teslimi geri al", key="daire_geri", disabled=kayitsiz):
         kaydet("daire", lambda: teslimat.teslimi_geri_al(R, K, t.teslimat_id),
                basari="Daire yeniden teslim bekliyor.")
     with st.expander("✏️ Daire adını / teslim tarihini değiştir"):

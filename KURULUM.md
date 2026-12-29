@@ -167,7 +167,7 @@ Tek seferlik; sonra günlük kullanıma geçilir.
 6. **Programdan önceki borç ve alacaklar → İşlem Gir → Devir → 👥 Cari.** Defterdeki her cari
    için bir kez, bugün itibarıyla kalan tutarı girin. Devir kasaya ve stoğa dokunmaz, satış/kâr
    raporuna girmez. Bitince **Cariler** toplamlarını defterinizle karşılaştırın.
-7. Küçük bir **Gider** girip kasada düştüğünü görün, sonra listeden silip kasanın geri
+7. **Kasa → Giderler**'de küçük bir gider girip kasada düştüğünü görün, sonra listeden silip kasanın geri
    geldiğini görün.
 
 ### Günlük kullanım özeti
@@ -178,7 +178,7 @@ Tek seferlik; sonra günlük kullanıma geçilir.
 | Müşteri ödeme yaptı | İşlem Gir → **Tahsilat** |
 | Mal aldım | İşlem Gir → Fatura → Alış |
 | Tedarikçiye para verdim | İşlem Gir → Ödeme |
-| Kira/elektrik/nakliye | İşlem Gir → Gider |
+| Kira/elektrik/nakliye | Kasa → Giderler |
 | Bankaya nakit yatırdım | Kasa → Bankaya aktar |
 | Bankadan nakit çektim | Banka → Kasaya aktar |
 | Yanlış girdim | Listede satırı işaretle → 🗑 Sil (kayıt silinmez, ters kayıt atılır) |

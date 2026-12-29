@@ -175,8 +175,7 @@ def test_baglanti_koparsa_durum_sorgusu_ve_cift_kayit_yok(at, monkeypatch):
             raise BelirsizKayitHatasi("koptu", kw.get("kimlik", ""))   # ...yanıt kayboldu
 
     monkeypatch.setattr(R, "uygula", kopan)
-    at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    at.switch_page("views/kasa.py").run()
     at.text_input(key="gid_tutar_0").input("123").run()
     _dugme(at, "Gideri kaydet").click().run()
     assert any("Bağlantı koptu" in w.value for w in at.warning)
@@ -220,8 +219,7 @@ def test_devir_ekrani_taksitli_devir_kaydeder(at):
 
 def test_tutar_kutusu_binlik_ayiraci_gosterir_ve_hatayi_engeller(at):
     R = at.session_state["repo"]
-    at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    at.switch_page("views/kasa.py").run()
     at.text_input(key="gid_tutar_0").input("10000").run()
     assert at.text_input(key="gid_tutar_0").value == "10.000,00"
     at.text_input(key="gid_tutar_0").input("1.5000").run()     # hatalı yazım
@@ -352,7 +350,7 @@ def test_tahsilat_pos_komisyonu(at):
     at.date_input(key="kasa_aralik").set_value((date(2020, 1, 1), date(2020, 1, 31))).run()
     _hatasiz(at)
     assert any("01.01.2020 – 31.01.2020" in c.value for c in at.caption)
-    assert any("Bu aralıkta kasadan ödenen gider yok" in i.value for i in at.info)
+    assert any("Bu aralıkta gider yok" in i.value for i in at.info)
 
 
 def test_odemede_cariye_aktar(at):
@@ -758,7 +756,7 @@ def test_kasa_ve_banka_arasi_aktarim(at):
 
 
 def test_kasa_yalnizca_nakit(at):
-    """Kasa ekranında yalnızca nakit hareketleri ve nakit giderler görünür."""
+    """Kasa > Hareketler yalnızca nakittir; Giderler kasa ve banka giderlerini birlikte gösterir."""
     R = at.session_state["repo"]
     from services import banka
     from services import gider as gider_srv
@@ -775,12 +773,13 @@ def test_kasa_yalnizca_nakit(at):
     assert not any("Kira" in str(a) for a in hareket["Açıklama"])
     gider_t = [d.value for d in at.dataframe if "Kategori" in d.value.columns
                and "Tutar" in d.value.columns][0]
-    assert list(gider_t.columns) == ["Tarih", "Kategori", "Tutar"]
-    assert "Elektrik" in set(gider_t["Kategori"]) and "Kira" not in set(gider_t["Kategori"])
+    assert list(gider_t.columns) == ["Tarih", "Kategori", "Tutar", "Nereden"]
+    nereden = dict(zip(gider_t["Tutar"], gider_t["Nereden"]))
+    assert nereden["40,00 ₺"] == "Kasa" and nereden["70,00 ₺"] == "Banka (Garanti)"
 
 
 def test_son_giderlerde_silinen_gider_gorunmez(at):
-    """İşlem Gir > Gider > Son giderler: silinen (iptal edilen) gider listeden kalkar."""
+    """Kasa > Giderler: silinen (iptal edilen) gider listeden kalkar."""
     R = at.session_state["repo"]
     from services import gider as gider_srv
     from services import iptal as iptal_srv
@@ -788,10 +787,9 @@ def test_son_giderlerde_silinen_gider_gorunmez(at):
     b = gider_srv.gider(R, "test@example.com", kategori="Elektrik", tutar=222,
                         odeme_hesabi="NAKIT")
     iptal_srv.iptal_et(R, "test@example.com", a, "")
-    at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    at.switch_page("views/kasa.py").run()
     _hatasiz(at)
-    tablo = [d.value for d in at.dataframe if "Nasıl" in d.value.columns][0]
+    tablo = [d.value for d in at.dataframe if "Nereden" in d.value.columns][0]
     assert "Durum" not in tablo.columns
     assert "222,00 ₺" in set(tablo["Tutar"]) and "111,00 ₺" not in set(tablo["Tutar"])
     assert b
@@ -843,9 +841,32 @@ def test_hicbir_ekranda_iptal_edilenleri_goster_yok(at):
     assert not any(t.label == "İptal edilenleri göster" for t in at.toggle)
 
 
-def test_giderde_pos_ve_cariye_aktar_yok(at):
+def test_gider_islem_girde_yok_kasada_bankadan_da_girilir(at):
+    """Gider İşlem Gir'den Kasa > Giderler'e taşındı; bankadan ödenen de oradan girilir."""
+    from services import banka
+    R = at.session_state["repo"]
+    at.session_state["islem_secim"] = "🧾 Gider"   # eski oturumdan kalan seçim hata vermez
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    _hatasiz(at)
+    assert not any("Gider" in o for o in at.segmented_control(key="islem_secim").options)
+    b1 = banka.banka_ekle(R, "t@example.com", ad="Örnekbank")
+    banka.banka_ekle(R, "t@example.com", ad="İkincibank")
+    at.switch_page("views/kasa.py").run()
+    kasa_once = at.metric[0].value
+    at.text_input(key="gid_tutar_0").input("250").run()
+    at.radio(key="gid_hesap_0").set_value("BANKA").run()
+    assert _dugme(at, "Gideri kaydet").disabled              # banka seçilmedi
+    at.segmented_control(key="gid_hesap_0_banka").set_value(b1).run()
+    _dugme(at, "Gideri kaydet").click().run()
+    _hatasiz(at)
+    assert banka.banka_bakiyeleri(R)[b1] == -250
+    assert at.metric[0].value == kasa_once                   # kasadan düşmedi
+    tablo = [d.value for d in at.dataframe if "Nereden" in d.value.columns][0]
+    assert "Banka (Örnekbank)" in set(tablo["Nereden"])
+
+
+def test_giderde_pos_ve_cariye_aktar_yok(at):
+    at.switch_page("views/kasa.py").run()
     _hatasiz(at)
     r = next(x for x in at.radio if x.key.startswith("gid_hesap_"))
     assert r.options == ["Kasa", "Banka"]   # POS ve Cariye aktar yok
@@ -1431,8 +1452,7 @@ def test_gider_daireye_yazilir(at):
     from services import teslimat
     R = at.session_state["repo"]
     d = teslimat.daireler(R)[0]
-    at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("🧾 Gider").run()
+    at.switch_page("views/kasa.py").run()
     _hatasiz(at)
     kutu = next(s for s in at.selectbox if s.label == "Hangi dairenin gideri?")
     assert kutu.value is None                             # boşsa genel gider
@@ -1441,7 +1461,8 @@ def test_gider_daireye_yazilir(at):
     _dugme(at, "Gideri kaydet").click().run()
     _hatasiz(at)
     assert teslimat.daireler(R)[0].kar == d.kar - 750
-    assert any(d.ad in str(x) for x in at.dataframe[0].value["Açıklama"])
+    from services import rapor as rapor_srv
+    assert any(d.ad in g.aciklama for g in rapor_srv.gider_listesi(R))
     assert next(s for s in at.selectbox if s.label == "Hangi dairenin gideri?").value is None
 
 

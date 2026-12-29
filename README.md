@@ -17,7 +17,7 @@ maliyeti, gideri ve kârı **Raporlar > Daireler**'de görünür.
 
 ## Ekranlar
 
-Ana Sayfa · İşlem Gir (Satış / Alış / İadeler / Tahsilat / Gider / Ödeme / Devir) · Stok ·
+Ana Sayfa · İşlem Gir (Satış / Alış / İadeler / Tahsilat / Ödeme / Devir) · Stok ·
 Cariler · Kasa · Banka · Raporlar (Excel indir) · Ayarlar
 
 ---

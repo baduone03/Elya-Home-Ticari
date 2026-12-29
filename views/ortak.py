@@ -709,6 +709,42 @@ except AttributeError:  # eski sürüm: st.dialog yok
             _sil_penceresi_govde(idler, ad)
 
 
+def banka_sec(key: str, *, etiket: str = "Hangi banka? *", zorunlu: bool = True,
+              tutar=None, cikis: bool = False) -> str | None:
+    """Banka > Bankalar'da tanımlı aktif bankalardan dokunarak seçim.
+
+    Seçilen bankanın kimliğini döner; hiç banka tanımlı değilse "" (eski davranış:
+    banka seçilmeden kaydedilir), seçim yapılmadıysa None."""
+    from services import banka as banka_srv, kasa
+    from utils.para import tl
+
+    R = repo()
+    aktif = banka_srv.bankalar(R, pasifler=False)
+    if not aktif:
+        if zorunlu:
+            st.caption("🏦 Banka > Bankalar'dan banka eklerseniz burada hangi banka olduğunu "
+                       "seçersiniz.")
+        return ""
+    secenek = {b.banka_id: b for b in aktif}
+    bid = st.segmented_control(
+        etiket, list(secenek), format_func=lambda i: secenek[i].ad, key=key,
+        default=next(iter(secenek)) if zorunlu and len(secenek) == 1 else None)
+    if bid in secenek:
+        b = secenek[bid]
+        st.caption(f"🏦 {b.ad} bakiyesi: {tl(b.bakiye)}")
+        if cikis and tutar and (u := kasa.bakiye_uyarisi(R, "BANKA", tutar, bid)):
+            st.warning(u)
+        return bid
+    if zorunlu:
+        st.warning("Hangi banka olduğunu seçin.")
+    return None
+
+
+def banka_degeri(key: str, hesap: str) -> str:
+    """banka_sec ile seçilen banka (hesap Banka değilse "")."""
+    return (st.session_state.get(key) or "") if hesap == "BANKA" else ""
+
+
 def takvim(key: str, *, gun: int = 30, tum_gecmis: bool = False):
     """📅 düğmesiyle tarih aralığı seçimi (ayrı Başlangıç/Bitiş kutusu yerine).
 

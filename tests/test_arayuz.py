@@ -1530,3 +1530,40 @@ def test_giderde_tarih_ve_kasa_uyarisi(at):
     at.selectbox(key="odm_tedarikci_0").set_value(t).run()
     next(x for x in at.text_input if (x.key or "").startswith("odm_tutar")).input("100").run()
     assert any("Kasa bakiyesi" in w.value and "eksiye düşer" in w.value for w in at.warning)
+
+
+def test_ayarlarda_pos_taksit_sayisi_artar_azalir(at):
+    """Oranlar sırayla alt alta; en alttaki sayı kutusu yeni taksit satırı ekler / çıkarır."""
+    from services import ayarlar, banka
+    R = at.session_state["repo"]
+
+    def satirlar():
+        return [t.key for t in at.text_input if (t.key or "").startswith("pos_oran_")]
+
+    at.switch_page("views/ayarlar.py").run()
+    assert satirlar() == [f"pos_oran_{n}" for n in range(1, 10)]
+    at.text_input(key="pos_oran_1").input("2,55").run()
+    at.number_input(key="pos_taksit_sayisi").set_value(12).run()
+    assert satirlar()[-1] == "pos_oran_12"
+    at.text_input(key="pos_oran_12").input("18,4").run()
+    at.button(key="pos_kaydet").click().run()
+    _hatasiz(at)
+    o = ayarlar.oku(R).pos_oranlari
+    assert len(o) == 12 and o[0] == Decimal("2.55") and o[11] == Decimal("18.40")
+    # Tahsilat'taki çekim şekillerinde de görünür
+    banka.banka_ekle(R, "t@example.com", ad="Örnekbank")
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    at.selectbox(key="tah_musteri_0").set_value(_musteri(R)).run()
+    next(r for r in at.radio if (r.key or "").startswith("tah_")).set_value("POS").run()
+    assert any("12 taksit" in x for x in at.segmented_control(key="tah_pos_taksit_0").options)
+    at.switch_page("views/ayarlar.py").run()
+    assert len(satirlar()) == 12
+    at.number_input(key="pos_taksit_sayisi").set_value(6).run()
+    at.text_input(key="pos_oran_6").input("abc").run()
+    at.button(key="pos_kaydet").click().run()
+    assert at.error and len(ayarlar.oku(R).pos_oranlari) == 12      # hatalı oran kaydedilmez
+    at.text_input(key="pos_oran_6").input("9").run()
+    at.button(key="pos_kaydet").click().run()
+    _hatasiz(at)
+    assert len(ayarlar.oku(R).pos_oranlari) == 6

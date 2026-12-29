@@ -144,7 +144,7 @@ Ekran, sırları göstermeden hangi ayarın eksik/hatalı olduğunu ✅/❌ ile 
 | `redirect_uri_mismatch` | 4.2'deki adres ile secrets'taki `redirect_uri` ve gerçek uygulama adresi birebir aynı değil (http/https, sonda `/`). |
 | `access_denied` / "erişim engellendi" | Gmail adresi 4.1'de **Test users** listesinde değil. |
 | "Yetkiniz yok" | Adres `allowed_emails` içinde yok veya yanlış yazılmış. |
-| "Veri tablosuna bağlanılamadı" / sekme bulunamadı | Tablo servis hesabıyla **Düzenleyen** olarak paylaşılmamış (5.3), tablo adresi yanlış veya Sheets/Drive API açılmamış (2.2). |
+| "Veri tablosuna bağlanılamadı" / sekme bulunamadı | Ekrandaki cümle sebebi ve çözümü yazar. En sık: tablo servis hesabıyla **Düzenleyen** olarak paylaşılmamış (5.3), tablo adresi yanlış veya Sheets/Drive API açılmamış (2.2). |
 | Secrets biçim hatası | Kıvrık tırnak, eksik `'''` veya `[app]` gibi başlık hatası. `?tani=1` satır numarasını gösterir. |
 
 Secrets'ı değiştirmek için: share.streamlit.io → uygulama → **⋮ → Settings → Secrets** → Save

@@ -47,7 +47,7 @@ with tab_genel:
     # Form değil: taksit sayısı değişince satırlar hemen eklensin / çıksın.
     kayitli = dict(AYAR_POS)
     st.session_state.setdefault("pos_taksit_sayisi", len(kayitli))
-    with st.container(border=True, key="ayar_pos_kutu", gap="small"):
+    with st.container(border=True, key="ayar_pos_kutu", gap="small", width=460):   # bilgisayarda oran adından uzaklaşmasın
         yeni_oranlar = []
         for n in range(1, int(st.session_state["pos_taksit_sayisi"]) + 1):
             ad = ayarlar.taksit_adi(n)

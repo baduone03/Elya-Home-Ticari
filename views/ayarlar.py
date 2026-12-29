@@ -85,7 +85,8 @@ with tab_genel:
 
     st.subheader("WhatsApp hatırlatma mesajı")
     st.caption("Kullanılabilecek alanlar: `{ad}` `{sira}` `{taksit_sayisi}` `{vade}` `{kalan}`. "
-               "Mesaj otomatik gönderilmez; Taksitler ekranında WhatsApp'ı hazır mesajla açar.")
+               "Mesaj otomatik gönderilmez; Ana Sayfa'daki geciken müşterinin yanındaki "
+               "WhatsApp düğmesi sohbeti bu hazır mesajla açar.")
     with st.form("ayar_wa"):
         sablon = st.text_area("Şablon", value=A.whatsapp_sablonu, height=110)
         c1, c2 = st.columns(2)

@@ -861,10 +861,12 @@ def pdf_paylas(pdf: bytes, ad: str, key: str, *, telefon: str = "",
 
 def fis_goster(d, i, anahtar: str) -> None:
     """İşlemin sade fişi (yazdırılabilir HTML) + PDF'i WhatsApp'tan gönder / indir."""
-    import streamlit.components.v1 as components
-
     from services import dokum, fis_pdf
     fis = dokum.fis_html(d, i)
     yukseklik = 300 + 50 * len(i.urunler) + (40 if i.indirim else 0)
-    components.html(fis, height=min(yukseklik, 800), scrolling=True)
+    if hasattr(st, "iframe"):
+        st.iframe(fis, height=min(yukseklik, 800))
+    else:  # eski Streamlit: yerine st.iframe geldi, bu özellik kaldırılacak
+        import streamlit.components.v1 as components
+        components.html(fis, height=min(yukseklik, 800), scrolling=True)
     pdf_paylas(fis_pdf.fis_pdf(d, i), fis_pdf.fis_pdf_adi(d, i), anahtar, telefon=d.telefon)

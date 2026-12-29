@@ -134,7 +134,8 @@ def test_whatsapp_telefonsuz_veya_gecersiz():
 def test_hatirlatma_mesaji():
     t = _t("x", date(2027, 1, 31), tutar="1500", odenen="500", durum="KISMI")
     m = taksit.hatirlatma_mesaji(t)
-    assert "Ayşe" in m and "31.01.2027" in m and "1.000,00 ₺" in m and "1/3" in m
+    assert "Ayşe" in m and "31.01.2027" in m and "1.000,00 ₺" in m
+    assert taksit.hatirlatma_mesaji(t, "{sira}/{taksit_sayisi}") == "1/3"
     assert taksit.hatirlatma_linki(t).startswith("https://wa.me/905321234567?text=")
     with pytest.raises(IsKuraliHatasi):
         taksit.hatirlatma_mesaji(t, "Merhaba {bilinmeyen}")

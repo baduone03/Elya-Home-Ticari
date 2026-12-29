@@ -1,4 +1,5 @@
-"""Ana Sayfa: işletme logosu (ortalanmış, koyu kartta), teslim edilecek daireler ve kritik stok.
+"""Ana Sayfa: işletme logosu (ortalanmış, koyu kartta), teslim edilecek daireler, ödemesi
+geciken müşteriler ve kritik stok.
 
 Logo `static/logo.jpg` (enableStaticServing ile /app/static/) özgün dosyadır, yeniden
 sıkıştırılmaz. Beyaz daire, logonun geldiği koyu gri zeminle aynı tonda bir kartta durur.
@@ -7,7 +8,8 @@ import html
 
 import streamlit as st
 
-from services import stok, teslimat
+from services import ayarlar, stok, taksit, teslimat
+from utils.para import tl
 from utils.tarih import bugun, gosterim
 from views.ortak import bekleyen_bildirimi_goster, repo
 
@@ -72,6 +74,19 @@ st.html(f"""
   .ey-satir .gun.eksi, .ey-satir .gun.eksi small {{ color: #b91c1c; }}
   .ey-satir small.alt {{ display: block; font-size: .85rem; }}
   .ey-satir small {{ font-weight: 400; color: #888; }}
+  .st-key-geciken_kart {{ border-radius: 14px; background: #fff; padding: 0 0 10px; }}
+  .ey-gbas {{ display: flex; justify-content: space-between; align-items: center;
+              padding: 12px 16px; font-weight: 700; font-size: 1.05rem; background: #fdf8ee;
+              border-bottom: 1px solid rgba(0,0,0,.08); border-radius: 14px 14px 0 0; }}
+  .ey-gbas .rozet {{ background: #1f6b4a; color: #fff; border-radius: 999px; padding: 2px 10px;
+                     font-size: .85rem; }}
+  .ey-gbas .rozet.dikkat {{ background: #b91c1c; }}
+  .ey-gtop {{ padding: 10px 16px 0; color: #666; }}
+  .ey-gbos {{ padding: 14px 16px 4px; color: #1f6b4a; }}
+  [class*="st-key-geciken_CAR"] {{ padding: 4px 16px; flex-wrap: nowrap; }}
+  .ey-gec b {{ display: block; overflow-wrap: anywhere; }}
+  .ey-gec .tutar {{ font-weight: 700; color: #b91c1c; }}
+  .ey-gec small {{ display: block; color: #888; font-size: .85rem; }}
   .ey-bos {{ padding: 14px 16px; color: #1f6b4a; }}
 </style>
 <div class="ey-kart">
@@ -79,7 +94,46 @@ st.html(f"""
   <span class="rozet {"dikkat" if geciken else "sade" if daireler else ""}">{len(daireler)}</span></div>
   {teslim}
 </div>
-<div class="ey-kart">
+""")
+
+
+# --- Ödemesi geciken müşteriler ----------------------------------------------------
+def geciken_satiri(m: taksit.GecikenMusteri, sablon: str) -> None:
+    with st.container(horizontal=True, vertical_alignment="center", key=f"geciken_{m.cari_id}"):
+        st.html(f'<div class="ey-gec"><b>{html.escape(m.ad)}</b>'
+                f'<span class="tutar">{tl(m.kalan)}</span>'
+                f'<small>Son ödeme: {gosterim(m.vade)} · {m.gun} gün geçti</small></div>',
+                width="stretch")
+        try:
+            wa = taksit.whatsapp_linki(m.telefon,
+                                       taksit.hatirlatma_mesaji(m.taksit, sablon, m.kalan))
+        except ValueError:      # Ayarlar'daki şablon bozuksa boş mesajla aç
+            wa = taksit.whatsapp_linki(m.telefon, "")
+        if wa:
+            st.link_button("💬 Hatırlat", wa, width="content")
+        else:
+            st.caption("Telefon yok", width="content")
+
+
+ILK = 10
+gecikenler = taksit.geciken_musteriler(R, g)
+with st.container(border=True, key="geciken_kart", gap="small"):
+    toplam = tl(sum(m.kalan for m in gecikenler)) if gecikenler else ""
+    st.html(f'<div class="ey-gbas"><span>Ödemesi geciken müşteriler</span>'
+            f'<span class="rozet {"dikkat" if gecikenler else ""}">{len(gecikenler)}</span></div>'
+            + (f'<div class="ey-gtop">Toplam geciken: <b>{toplam}</b></div>' if gecikenler
+               else '<div class="ey-gbos">✓ Ödemesi geciken müşteri yok</div>'))
+    if gecikenler:
+        sablon = ayarlar.oku(R).whatsapp_sablonu
+        for m in gecikenler[:ILK]:
+            geciken_satiri(m, sablon)
+        if len(gecikenler) > ILK:
+            with st.expander(f"{len(gecikenler) - ILK} müşteri daha"):
+                for m in gecikenler[ILK:]:
+                    geciken_satiri(m, sablon)
+
+st.html(f"""
+<div class="ey-kart" style="margin-top:0">
   <div class="bas"><span>Kritik stok</span>
   <span class="rozet {"dikkat" if kritik else ""}">{len(kritik)}</span></div>
   {govde}

@@ -167,6 +167,8 @@ def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = 
     if hesap == "BANKA":
         return hesap, banka_sec(f"{key}_banka", tutar=tutar, cikis=True) is None, None
     if hesap != KART:
+        if hesap == "NAKIT" and tutar and (u := kasa.bakiye_uyarisi(R, "NAKIT", tutar)):
+            st.warning(u)   # engellemez
         return hesap, False, None
     if not KARTLAR:
         st.warning("Henüz kart yok: önce Banka > Kartlar'dan şirket kartını ekleyin.")

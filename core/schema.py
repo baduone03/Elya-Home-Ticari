@@ -149,6 +149,12 @@ VARSAYILAN_GIDER_KATEGORILERI = ("Kira", "Elektrik", "Nakliye", "Yakıt", "Araç
 
 # WhatsApp hatırlatma şablonu. Alanlar: {ad} {sira} {taksit_sayisi} {vade} {kalan}
 VARSAYILAN_WHATSAPP_SABLONU = (
+    "Merhaba {ad}, Elya Home'dan hatırlatma: son ödeme tarihi {vade} olan {kalan} tutarında "
+    "ödemeniz bulunuyor. Ödediyseniz bu mesajı dikkate almayın. İyi günler dileriz."
+)
+# İlk kurulumda tabloya yazılmış eski varsayılan ("1/1. taksitinizin…"): değiştirilmemişse
+# yerine yenisi kullanılır (bkz. services/ayarlar.oku).
+ESKI_WHATSAPP_SABLONU = (
     "Merhaba {ad}, Elya Home'dan hatırlatma: {vade} vadeli {sira}/{taksit_sayisi}. "
     "taksitinizin kalan tutarı {kalan}. İyi günler dileriz."
 )

@@ -108,3 +108,54 @@ def secrets_tanisi(secrets_getir: Callable[[], Any]) -> list[tuple[str, bool, st
                 sonuc.append(("gcp → service_account_json", False,
                               f"JSON okunamadı (satır {e.lineno}); dosyanın tamamı yapıştırılmamış olabilir"))
     return sonuc
+
+
+def baglanti_hatasi(hata: BaseException, servis_hesabi: str = "") -> str:
+    """Tabloya bağlanma hatasını Türkçe sebep + çözüme çevirir.
+
+    Google'ın ham mesajı ve sır değerleri gösterilmez. Servis hesabı adresi sır değildir
+    (kurulum ekranında da yazar); hangi adresle paylaşılacağı görülsün diye yazılır."""
+    zincir: list[BaseException] = []
+    h: BaseException | None = hata
+    while h is not None and h not in zincir:
+        zincir.append(h)
+        h = h.__cause__ or h.__context__
+    turler = {type(x).__name__ for x in zincir}
+    metin = " ".join(str(x) for x in zincir).lower()
+    kod = next((k for x in zincir
+                if isinstance(k := getattr(getattr(x, "response", None), "status_code", None), int)),
+               None)
+    adres = f" ({servis_hesabi})" if servis_hesabi else ""
+
+    if "has not been used in project" in metin or "it is disabled" in metin:
+        api = "Google Drive API" if "drive" in metin else "Google Sheets API"
+        return (f"{api} kapalı. Google Cloud'da servis hesabının bulunduğu projede "
+                f"etkinleştirin, birkaç dakika bekleyip sayfayı yenileyin.{adres}")
+    if "not supported for this document" in metin:
+        return ("Tablo bir Excel dosyası (.xlsx). Google Sheets'te yeni boş bir tablo açıp "
+                "secrets'taki spreadsheet_id'yi onunla değiştirin.")
+    if "RefreshError" in turler:
+        return ("Google anahtarı kabul etmedi: servis hesabı ya da anahtarı silinmiş olabilir. "
+                f"Yeni JSON anahtarı oluşturup secrets'ı yenileyin.{adres}")
+    if kod == 404:
+        return ("Tablo bulunamadı: secrets'taki spreadsheet_id yanlış. Tablonun adresinde "
+                "/d/ ile /edit arasındaki kısım olmalı.")
+    if kod == 403 or "PermissionError" in turler:
+        return ("Tabloyu açma izni yok. Tabloyu Google Sheets'te şu adresle Düzenleyen olarak "
+                f"paylaşın: {servis_hesabi or 'servis hesabı adresi'}. Zaten paylaşılmışsa "
+                "secrets'taki spreadsheet_id başka bir tabloya ait olabilir.")
+    if kod == 429:
+        return "Google Sheets kota sınırına ulaşıldı. Bir dakika sonra sayfayı yenileyin."
+    if "KeyError" in turler:
+        return "Secrets'ta eksik satır var. Kurulum ekranının ürettiği metnin tamamını yapıştırın."
+    if "pem" in metin or "MalformedError" in turler:
+        return "Servis hesabı JSON'u bozuk yapıştırılmış. Dosyanın tamamını yeniden yapıştırın."
+    return f"Beklenmeyen hata: {type(hata).__name__}" + (f" (kod {kod})" if kod else "")
+
+
+def servis_hesabi_adresi(secrets: Any) -> str:
+    """Secrets'taki servis hesabının adresi; okunamazsa boş."""
+    try:
+        return str(json.loads(str(secrets["gcp"]["service_account_json"])).get("client_email", ""))
+    except Exception:
+        return ""

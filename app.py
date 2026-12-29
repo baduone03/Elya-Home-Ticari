@@ -57,8 +57,10 @@ try:
 except RepoHatasi as e:
     st.error(str(e))
     st.stop()
-except Exception:
-    st.error("Veri tablosuna bağlanılamadı. Ayarları (secrets) kontrol edin.")
+except Exception as e:
+    from core.tani import baglanti_hatasi, servis_hesabi_adresi
+
+    st.error("Veri tablosuna bağlanılamadı. " + baglanti_hatasi(e, servis_hesabi_adresi(st.secrets)))
     st.stop()
 
 # Adımlı formların (satış) değerleri sayfa/adım değişince kaybolmasın

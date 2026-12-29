@@ -1,4 +1,4 @@
-"""İşlem Gir: fatura (satış / alış), tahsilat, gider, ödeme, devir.
+"""İşlem Gir: fatura (satış / alış), tahsilat, ödeme, devir. (Gider: Kasa > Giderler.)
 
 Telefonda hızlı kullanım için sekmeler yerine işlem seçici kullanılır; yalnızca seçilen
 işlemin ekranı çizilir. Satış iki sayfadır: müşteri + ürünler + açık hesap (kaydet) →
@@ -20,7 +20,6 @@ from services import (
     dokum,
     fatura_iade,
     fis_pdf,
-    gider,
     kasa,
     rapor,
     satis,
@@ -35,6 +34,8 @@ from services.ortak import IsKuraliHatasi, islem_durumu, satirlari_coz
 from utils.para import tl
 from utils.tarih import bugun, gosterim, gunlu, sonraki_is_gunu
 from views.ortak import (
+    banka_degeri,
+    banka_sec,
     bekleyen_bildirimi_goster,
     genis_dugme,
     kalici_temizle,
@@ -45,11 +46,10 @@ from views.ortak import (
     ozet_kutusu,
     pdf_paylas,
     repo,
-    silinebilir_tablo,
     tutar_girisi,
     kutuya_git,
 )
-from views.daire import daire_alani, daire_sec
+from views.daire import daire_alani
 from views.paket import (
     SAT_PAKET_SEC, eksik_urunler, paket_hazir, paket_sepeti, paket_toplami, paket_var_mi,
 )
@@ -68,7 +68,7 @@ CIKIS_AD = {**HESAP_AD, **{kid: k.etiket for kid, k in KARTLAR.items()}}
 AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
 
-ISLEMLER = ["📄 Fatura", "💵 Tahsilat", "🧾 Gider", "📤 Ödeme", "📒 Devir"]
+ISLEMLER = ["📄 Fatura", "💵 Tahsilat", "📤 Ödeme", "📒 Devir"]
 # 2×2 düğme: üst satır Satış / Alış, altında Satış iade / Alış iade (kullanıcı isteği)
 FATURA_TURLERI = ["Satış", "Alış", "Satış iade", "Alış iade"]
 FATURA_SIMGE = {"Satış": "🛒", "Alış": "📥", "Satış iade": "↩️", "Alış iade": "↪️"}
@@ -141,38 +141,6 @@ def yer_metni(hesap: str, karsi: str | None) -> str:
     if hesap == AKTAR:
         return f"→ {cari_etiket.get(karsi, '')} hesabına aktarıldı"
     return f"({CIKIS_AD.get(hesap) or HESAP_AD.get(hesap, hesap)})"
-
-
-def banka_sec(key: str, *, etiket: str = "Hangi banka? *", zorunlu: bool = True,
-              tutar=None, cikis: bool = False) -> str | None:
-    """Banka > Bankalar'da tanımlı aktif bankalardan dokunarak seçim.
-
-    Seçilen bankanın kimliğini döner; hiç banka tanımlı değilse "" (eski davranış:
-    banka seçilmeden kaydedilir), seçim yapılmadıysa None."""
-    aktif = banka_srv.bankalar(R, pasifler=False)
-    if not aktif:
-        if zorunlu:
-            st.caption("🏦 Banka > Bankalar'dan banka eklerseniz burada hangi banka olduğunu "
-                       "seçersiniz.")
-        return ""
-    secenek = {b.banka_id: b for b in aktif}
-    bid = st.segmented_control(
-        etiket, list(secenek), format_func=lambda i: secenek[i].ad, key=key,
-        default=next(iter(secenek)) if zorunlu and len(secenek) == 1 else None)
-    if bid in secenek:
-        b = secenek[bid]
-        st.caption(f"🏦 {b.ad} bakiyesi: {tl(b.bakiye)}")
-        if cikis and tutar and (u := kasa.bakiye_uyarisi(R, "BANKA", tutar, bid)):
-            st.warning(u)
-        return bid
-    if zorunlu:
-        st.warning("Hangi banka olduğunu seçin.")
-    return None
-
-
-def banka_degeri(key: str, hesap: str) -> str:
-    """banka_sec ile seçilen banka (hesap Banka değilse "")."""
-    return (st.session_state.get(key) or "") if hesap == "BANKA" else ""
 
 
 def cikis_hesabi_sec(etiket: str, key: str, tutar, *, aktarim_key: str | None = None,
@@ -630,44 +598,6 @@ def tahsilat_ekrani() -> None:
 
 
 # ---------------------------------------------------------------------------
-# GİDER
-# ---------------------------------------------------------------------------
-def gider_ekrani() -> None:
-    kayit_sonucu_goster("gider")
-    v = surum("gider")
-    kategori = st.selectbox("Kategori *", AYAR.gider_kategorileri, key=f"gid_kat_{v}",
-                            help="Kategoriler Ayarlar ekranından düzenlenir.")
-    tutar_g = tutar_girisi("Tutar *", key=f"gid_tutar_{v}")
-    hesap_g, asim_g, karsi_g = cikis_hesabi_sec("Ödeme hesabı *", f"gid_hesap_{v}", tutar_g)
-    daire_g = daire_sec(f"gid_daire_{v}")
-    aciklama_g = st.text_input("Açıklama", key=f"gid_aciklama_{v}")
-    with alt_cubuk("gider"):
-        kayit_dugmesi(
-            "gider", f"✔ Gideri kaydet ({tl(tutar_g)})",
-            lambda kimlik: gider.gider(R, K, kategori=kategori, tutar=tutar_g, odeme_hesabi=hesap_g,
-                                        banka_id=banka_degeri(f"gid_hesap_{v}_banka", hesap_g),
-                                       aciklama=aciklama_g, aktarim_cari_id=karsi_g,
-                                       daire_islem_id=daire_g,
-                                       islem_id=kimlik),
-            tur="GIDER", hazir=tutar_g > 0 and not asim_g,
-            basari=lambda iid: (f"Gider kaydedildi — İşlem no: {iid} — {kategori} {tl(tutar_g)} "
-                                f"{yer_metni(hesap_g, karsi_g)}"),
-            temizle=lambda: surum_artir("gider"))
-
-    # Yalnızca geçerli (silinmemiş) son 5 gider: silinen gider listeden kalkar.
-    son = rapor.gider_listesi(R)[:5]
-    if son:
-        st.caption("Son giderler")
-        silinebilir_tablo(pd.DataFrame([{
-            "Tarih": gosterim(g.tarih), "Kategori": g.kategori, "Tutar": tl(g.tutar),
-            "Nasıl": g.nasil, "Açıklama": g.aciklama,
-        } for g in son]), "son_giderler", [g.islem_id for g in son])
-        st.caption("Yanlış girilen gideri silmek için satır başındaki kutucuğu işaretleyin; "
-                   "tablonun altında işlem kutusu açılır. Silinen gider listeden kalkar, kasaya "
-                   "ve raporlara yansımaz.")
-
-
-# ---------------------------------------------------------------------------
 # ALIŞ
 # ---------------------------------------------------------------------------
 def alis_ekrani() -> None:
@@ -1074,6 +1004,6 @@ def fatura_ekrani() -> None:
 
 
 {
-    "📄 Fatura": fatura_ekrani, "💵 Tahsilat": tahsilat_ekrani, "🧾 Gider": gider_ekrani,
+    "📄 Fatura": fatura_ekrani, "💵 Tahsilat": tahsilat_ekrani,
     "📤 Ödeme": odeme_ekrani, "📒 Devir": devir_ekrani,
 }.get(secim, fatura_ekrani)()

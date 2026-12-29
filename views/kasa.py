@@ -6,6 +6,7 @@ import streamlit as st
 from services import banka, kasa, rapor
 from utils.para import tl
 from utils.tarih import bugun, gosterim
+from views.gider import gider_girisi
 from views.ortak import (
     bekleyen_bildirimi_goster, kayit_dugmesi, silinebilir_tablo, kayit_sonucu_goster, kullanici, repo, tutar_girisi,
 )
@@ -61,10 +62,11 @@ with tab_hareket:
                               [h.islem_id for h in sirali])
 
 with tab_gider:
-    st.caption("Kasadan ödenen giderler. Bankadan ödenen giderler ve POS "
-               "kesintileri Banka ekranındadır; tüm giderler Raporlar'da toplanır.")
+    gider_girisi(R, K)
+    st.markdown("#### Gider listesi")
+    st.caption("Kasadan ve bankadan ödenen giderler. POS kesintileri Banka ekranındadır.")
     try:
-        giderler = [x for x in rapor.gider_listesi(R, bas, bit) if x.hesap == "NAKIT"]
+        giderler = [x for x in rapor.gider_listesi(R, bas, bit) if x.hesap != "POS"]
     except ValueError as e:
         st.error(str(e))
     else:
@@ -73,8 +75,12 @@ with tab_gider:
                              format_func=lambda k: k or "Tümü")
         gosterilen = [x for x in giderler if not g_kat or x.kategori == g_kat]
         st.metric("Toplam gider", tl(sum((x.tutar for x in gosterilen), 0)))
+        bankadan = sum((x.tutar for x in gosterilen if x.hesap == "BANKA"), 0)
+        if bankadan:
+            kasadan = sum((x.tutar for x in gosterilen if x.hesap == "NAKIT"), 0)
+            st.caption(f"Kasadan {tl(kasadan)} · Bankadan {tl(bankadan)}")
         if not gosterilen:
-            st.info("Bu aralıkta kasadan ödenen gider yok.")
+            st.info("Bu aralıkta gider yok.")
         else:
             if not g_kat and len(kategoriler) > 1:
                 kirilim: dict[str, object] = {}
@@ -96,6 +102,7 @@ with tab_gider:
 
             secili = silinebilir_tablo(pd.DataFrame([{
                 "Tarih": gosterim(x.tarih), "Kategori": x.kategori, "Tutar": tl(x.tutar),
+                "Nereden": x.nasil,
             } for x in gosterilen]), "kasa_gider", [x.islem_id for x in gosterilen],
                 ek=gider_ekstre_dugmesi)
             secili_idler = [gosterilen[n].islem_id for n in secili if n < len(gosterilen)]

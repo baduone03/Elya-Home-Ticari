@@ -49,6 +49,8 @@ SEKMELER: dict[str, list[str]] = {
     ISLEM_SATIRLARI: [
         "satir_id", "islem_id", "varyant_id", "adet", "birim_fiyat", "birim_maliyet",
         "satis_paket_id",  # satır bir paketin içindeyse SATIS_PAKETLERI kaydı; yoksa boş
+        "teslim_durum",    # daire teslim listesi: boş (bekliyor) / HAZIR / TESLIM / EKSIK
+        "teslim_notu",     # ör. "ayağı kırık, değişecek"
     ],
     STOK_HAREKETLERI: ["hareket_id", "tarih", "varyant_id", "miktar", "islem_id", "tip"],
     # banka_id: hesap BANKA ise hangi banka (sonradan eklendi; eski satırlarda boş).

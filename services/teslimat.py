@@ -22,6 +22,9 @@ from utils.para import tl, yuvarla
 from utils.tarih import bugun as bugun_, gosterim, iso_tarih, tarih_coz
 
 DURUM_AD = {"BEKLIYOR": "Bekliyor", "TESLIM_EDILDI": "Teslim edildi", "IPTAL": "İptal"}
+# Dairedeki tek ürünün durumu (islem_satirlari.teslim_durum)
+KALEM_DURUM_AD = {"": "Bekliyor", "HAZIR": "Hazır", "TESLIM": "Teslim edildi",
+                  "EKSIK": "Eksik / hasarlı"}
 
 
 @dataclass
@@ -155,6 +158,96 @@ def daire_kaydet(repo: Repo, kullanici: str, *, islem_id: str, daire: str,
     p.ekle(schema.LOG, log_satiri(kullanici, "DAIRE_KAYDET", tid, f"Satış {iid}"))
     p.yaz(repo)
     return tid
+
+
+# ---------------------------------------------------------------------------
+# Ürün ürün teslim listesi
+# ---------------------------------------------------------------------------
+@dataclass
+class TeslimKalemi:
+    satir_id: str
+    urun: str
+    adet: int
+    durum: str          # KALEM_DURUM_AD anahtarı
+    notu: str
+
+    @property
+    def ad(self) -> str:
+        return f"{self.adet} × {self.urun}" if self.adet > 1 else self.urun
+
+
+def teslim_kalemleri(repo: Repo, satislar: dict[str, bool]) -> dict[str, list[TeslimKalemi]]:
+    """satislar: islem_id → daire teslim edildi mi. Teslim edilen dairede eksik / hasarlı
+    işaretlenmemiş her ürün teslim edilmiş sayılır (kayıt değişmez; teslim geri alınınca
+    ürünler eski durumuna döner)."""
+    ad = {v.varyant_id: v.ad for v in stok.varyant_listesi(repo)} if satislar else {}
+    sonuc: dict[str, list[TeslimKalemi]] = {i: [] for i in satislar}
+    for s in repo.read(schema.ISLEM_SATIRLARI) if satislar else []:
+        iid = str(s["islem_id"])
+        if iid not in satislar:
+            continue
+        durum = metin(s.get("teslim_durum"))
+        if durum not in KALEM_DURUM_AD:      # tabloda elle bozulmuşsa
+            durum = ""
+        if satislar[iid] and durum != "EKSIK":
+            durum = "TESLIM"
+        sonuc[iid].append(TeslimKalemi(
+            str(s["satir_id"]), ad.get(str(s["varyant_id"]), "(ürün bulunamadı)"),
+            tamsayi(s["adet"], "adet"), durum, metin(s.get("teslim_notu"))))
+    return sonuc
+
+
+def _adlar(kalemler: list[TeslimKalemi], en_cok: int = 3) -> str:
+    adlar = [k.ad + (f" ({k.notu})" if k.notu else "") for k in kalemler[:en_cok]]
+    fazla = len(kalemler) - en_cok
+    return ", ".join(adlar) + (f" ve {fazla} ürün daha" if fazla > 0 else "")
+
+
+def acik_nedenleri(kalemler: list[TeslimKalemi]) -> list[tuple[str, str]]:
+    """Dairenin neden açık olduğu: (durum, metin). Hiç ürün işaretlenmemişse boştur."""
+    if not any(k.durum for k in kalemler):
+        return []
+    gruplar = {d: [k for k in kalemler if k.durum == d] for d in KALEM_DURUM_AD}
+    sonuc = [(d, f"{ad}: {_adlar(gruplar[d])}")
+             for d, ad in (("EKSIK", "Eksik / hasarlı"), ("", "Bekliyor"), ("HAZIR", "Hazır"))
+             if gruplar[d]]
+    return [("TESLIM", f"{len(gruplar['TESLIM'])} / {len(kalemler)} ürün teslim edildi")] + sonuc
+
+
+def acik_daireler(repo: Repo) -> list[tuple[TeslimatSatiri, list[TeslimKalemi]]]:
+    """Teslim bekleyenler; ardından teslim edilmiş ama eksik / hasarlı ürünü kalmış daireler."""
+    gecerli = {str(i["islem_id"]) for i in repo.read(schema.ISLEMLER) if not aktif_mi(i["iptal"])}
+    liste = [t for t in teslimatlar(repo) if t.durum != "IPTAL" and t.islem_id in gecerli]
+    kalemler = teslim_kalemleri(repo, {t.islem_id: not t.bekliyor for t in liste})
+    return ([(t, kalemler[t.islem_id]) for t in liste if t.bekliyor]
+            + [(t, kalemler[t.islem_id]) for t in liste if not t.bekliyor
+               and any(k.durum == "EKSIK" for k in kalemler[t.islem_id])])
+
+
+@kilitli
+def kalemleri_isaretle(repo: Repo, kullanici: str, teslimat_id: str,
+                       degisen: dict[str, tuple[str, str]]) -> int:
+    """degisen: satir_id → (durum, not). Yalnızca bilgidir: stok, kasa ve cari değişmez."""
+    t = repo.find(schema.TESLIMATLAR, teslimat_id)
+    s = repo.find(schema.ISLEMLER, str(t["islem_id"])) if t else None
+    if s is None or aktif_mi(s["iptal"]) or metin(t["durum"]) == "IPTAL":
+        raise IsKuraliHatasi("Daire bulunamadı; satışı silinmiş olabilir.")
+    if not degisen:
+        raise IsKuraliHatasi("Değişen ürün yok.")
+    satirlar = {str(x["satir_id"]) for x in repo.read(schema.ISLEM_SATIRLARI)
+                if str(x["islem_id"]) == str(t["islem_id"])}
+    p = YazmaPaketi()
+    for sid, (durum, notu) in degisen.items():
+        if sid not in satirlar:
+            raise IsKuraliHatasi("Ürün bu dairede bulunamadı.")
+        if durum not in KALEM_DURUM_AD:
+            raise IsKuraliHatasi("Geçersiz ürün durumu.")
+        p.guncelle(schema.ISLEM_SATIRLARI, sid, {
+            "teslim_durum": durum, "teslim_notu": metin(notu) if durum == "EKSIK" else ""})
+    p.ekle(schema.LOG, log_satiri(kullanici, "TESLIM_LISTESI", teslimat_id,
+                                  f"İşlem {t['islem_id']}: {len(degisen)} ürün işaretlendi"))
+    p.yaz(repo)
+    return len(degisen)
 
 
 # ---------------------------------------------------------------------------

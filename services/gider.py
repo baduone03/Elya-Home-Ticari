@@ -11,7 +11,7 @@ from services.ortak import (
 )
 from services.ortak import tutar as tutar_dogrula
 from utils.para import tl
-from utils.tarih import iso_zaman
+from utils.tarih import bugun, iso_zaman
 
 
 @islem_servisi("GIDER")
@@ -34,6 +34,8 @@ def gider(repo: Repo, kullanici: str, *, kategori: str, tutar, odeme_hesabi: str
     else:
         hesap = kart.odeme_hesabi_coz(repo, odeme_hesabi, miktar)
     bid = "" if karsi else banka.hesap_bankasi(repo, hesap, banka_id)
+    if zaman and zaman.date() > bugun():
+        raise IsKuraliHatasi("Gider tarihi ileri bir gün olamaz.")
     tarih = iso_zaman(zaman) if zaman else iso_zaman()
 
     p = YazmaPaketi()

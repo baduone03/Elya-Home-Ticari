@@ -1494,3 +1494,39 @@ def _ilk_satir_secili(df, ad, *, tek=False, **kw):
     import streamlit as st
     st.dataframe(df, hide_index=True)
     return [0]
+
+
+def test_ana_sayfa_geciken_musteri_whatsapp_dugmesi(at):
+    from urllib.parse import unquote
+    from services import taksit
+    R = at.session_state["repo"]
+    liste = taksit.geciken_musteriler(R)
+    assert liste                                             # demo veride geciken var
+    metin = " ".join(h.proto.body for h in at.get("html"))
+    assert "Ödemesi geciken müşteriler" in metin and liste[0].ad in metin
+    linkler = [unquote(x.proto.url) for x in at.get("link_button")]
+    assert len(linkler) == sum(1 for m in liste if m.telefon)
+    assert any(liste[0].ad in x and x.startswith("https://wa.me/90") for x in linkler)
+
+
+def test_giderde_tarih_ve_kasa_uyarisi(at):
+    """Dünkü gider kendi gününe yazılır; kasa yetmezse uyarır ama engellemez."""
+    from datetime import timedelta
+    from utils.tarih import bugun
+    R = at.session_state["repo"]
+    dun = bugun() - timedelta(days=1)
+    at.switch_page("views/kasa.py").run()
+    next(d for d in at.date_input if (d.key or "").startswith("gid_tarih_")).set_value(dun).run()
+    at.text_input(key="gid_tutar_0").input("9.999.999").run()
+    assert any("eksiye düşer" in w.value for w in at.warning)
+    _dugme(at, "Gideri kaydet").click().run()
+    _hatasiz(at)
+    i = R.read(schema.ISLEMLER)[-1]
+    assert i["tip"] == "GIDER" and str(i["tarih"])[:10] == dun.isoformat()
+    # Ödeme ekranında da uyarır
+    at.switch_page("views/islem_gir.py").run()
+    at.segmented_control(key="islem_secim").set_value("📤 Ödeme").run()
+    t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
+    at.selectbox(key="odm_tedarikci_0").set_value(t).run()
+    next(x for x in at.text_input if (x.key or "").startswith("odm_tutar")).input("100").run()
+    assert any("Kasa bakiyesi" in w.value and "eksiye düşer" in w.value for w in at.warning)

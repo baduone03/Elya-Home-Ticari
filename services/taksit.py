@@ -168,6 +168,51 @@ def gecikme_ozeti(repo: Repo, bugun: date | None = None) -> GecikmeOzeti:
     return GecikmeOzeti(sayi=len(gec), toplam=yuvarla(sum((t.kalan for t in gec), SIFIR)))
 
 
+@dataclass
+class GecikenMusteri:
+    cari_id: str
+    ad: str
+    telefon: str
+    kalan: Decimal      # günü geçmiş ve hâlâ ödenmemiş tutar
+    vade: date          # ödenmemiş en eski vade
+    gun: int            # o vadeden bu yana geçen gün
+    taksit: TaksitSatiri
+
+
+def geciken_musteriler(repo: Repo, bugun: date | None = None) -> list[GecikenMusteri]:
+    """Ödeme günü geçmiş müşteriler, en çok geciken önce.
+
+    Satış iadesi, cari virman ya da eski alacak müşterinin borcunu düşürür ama taksite
+    işlenmez; bu fark en eski vadeden düşülür ki ödenmiş borç için hatırlatma yapılmasın."""
+    from services import cari
+
+    g = bugun or bugun_()
+    gruplar: dict[str, list[TaksitSatiri]] = {}
+    for t in taksitler(repo):               # vade sırasıyla
+        if t.acik:
+            gruplar.setdefault(t.cari_id, []).append(t)
+    if not gruplar:
+        return []
+    bakiyeler = cari.bakiyeler(repo)
+    sonuc = []
+    for cid, acik in gruplar.items():
+        fazla = max(sum((t.kalan for t in acik), SIFIR) - bakiyeler.get(cid, SIFIR), SIFIR)
+        kalan, ilk = SIFIR, None
+        for t in acik:
+            if not t.gecikmis(g):
+                break
+            dusulen = min(fazla, t.kalan)
+            fazla -= dusulen
+            if t.kalan > dusulen:
+                ilk = ilk or t
+                kalan += t.kalan - dusulen
+        if ilk:
+            sonuc.append(GecikenMusteri(cid, ilk.cari_ad, ilk.telefon, yuvarla(kalan), ilk.vade,
+                                        ilk.gecikme_gunu(g), ilk))
+    sonuc.sort(key=lambda m: (-m.gun, -m.kalan, m.ad.casefold()))
+    return sonuc
+
+
 # ---------------------------------------------------------------------------
 # WhatsApp
 # ---------------------------------------------------------------------------
@@ -182,10 +227,12 @@ def whatsapp_linki(tel: str, mesaj: str) -> str | None:
     return f"https://wa.me/{numara}?text={quote(mesaj, safe='')}"
 
 
-def hatirlatma_mesaji(t: TaksitSatiri, sablon: str = VARSAYILAN_WHATSAPP_SABLONU) -> str:
+def hatirlatma_mesaji(t: TaksitSatiri, sablon: str = VARSAYILAN_WHATSAPP_SABLONU,
+                      kalan: Decimal | None = None) -> str:
+    """kalan verilirse taksitin kalanı yerine o tutar yazar (müşterinin toplam gecikeni)."""
     try:
         return sablon.format(ad=t.cari_ad, sira=t.sira, taksit_sayisi=t.taksit_sayisi,
-                             vade=gosterim(t.vade), kalan=tl(t.kalan))
+                             vade=gosterim(t.vade), kalan=tl(t.kalan if kalan is None else kalan))
     except (KeyError, IndexError, ValueError):
         raise IsKuraliHatasi("WhatsApp mesaj şablonunda geçersiz alan var.") from None
 

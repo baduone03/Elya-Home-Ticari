@@ -62,7 +62,7 @@ with tab_hareket:
                               [h.islem_id for h in sirali])
 
 with tab_gider:
-    gider_girisi(R, K)
+    gider_girisi(R, K, bas, bit)
     st.markdown("#### Gider listesi")
     st.caption("Kasadan ve bankadan ödenen giderler. POS kesintileri Banka ekranındadır.")
     try:

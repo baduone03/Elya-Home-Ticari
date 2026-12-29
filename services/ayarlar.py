@@ -22,6 +22,9 @@ ORNEK_ALANLAR = {"ad": "Ayşe Yılmaz", "sira": 2, "taksit_sayisi": 6,
                  "vade": "31.01.2027", "kalan": "3.333,33 ₺"}
 
 
+EN_FAZLA_POS_TAKSIT = 36
+
+
 @dataclass(frozen=True)
 class Ayarlar:
     eksi_stok_izni: bool
@@ -62,6 +65,8 @@ def pos_oranlarini_coz(deger) -> tuple[Decimal, ...]:
         parcalar = deger.splitlines()
     else:
         parcalar = [str(x) for x in deger]
+    if len(parcalar) > EN_FAZLA_POS_TAKSIT:
+        raise IsKuraliHatasi(f"En fazla {EN_FAZLA_POS_TAKSIT} taksit girilebilir.")
     sonuc = []
     for n, satir in enumerate(parcalar, start=1):
         y = str(satir).strip().lstrip("%").strip().replace(",", ".")

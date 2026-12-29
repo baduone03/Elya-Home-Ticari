@@ -44,14 +44,25 @@ with tab_genel:
     st.subheader("POS komisyon oranları (%)")
     st.caption("Tahsilatta POS seçilince çekim şekline göre bu oran kesilir ve "
                "'POS komisyonu' gideri yazılır. Değişiklik eski kayıtları etkilemez.")
-    with st.form("ayar_pos"):
-        sutunlar = st.columns(3)
+    # Form değil: taksit sayısı değişince satırlar hemen eklensin / çıksın.
+    kayitli = dict(AYAR_POS)
+    st.session_state.setdefault("pos_taksit_sayisi", len(kayitli))
+    with st.container(border=True, key="ayar_pos_kutu", gap="small"):
         yeni_oranlar = []
-        for n, o in AYAR_POS:
-            with sutunlar[(n - 1) % 3]:
+        for n in range(1, int(st.session_state["pos_taksit_sayisi"]) + 1):
+            ad = ayarlar.taksit_adi(n)
+            with st.container(horizontal=True, vertical_alignment="center",
+                              horizontal_alignment="distribute", key=f"posoran_{n}"):
+                st.markdown(f"**{ad}**", width="content")
                 yeni_oranlar.append(st.text_input(
-                    ayarlar.taksit_adi(n), value=str(o).replace(".", ","), key=f"pos_oran_{n}"))
-        if st.form_submit_button("Kaydet"):
+                    f"{ad} oranı (%)", value=str(kayitli.get(n, "0.00")).replace(".", ","),
+                    key=f"pos_oran_{n}", label_visibility="collapsed", width=130))
+        st.divider()
+        st.number_input("➕ Taksit sayısı ekle", min_value=1, max_value=ayarlar.EN_FAZLA_POS_TAKSIT,
+                        step=1, format="%d", key="pos_taksit_sayisi",
+                        help="En fazla kaç taksit yapıldığını yazın: + yeni taksit satırı ekler, "
+                             "− en alttakini çıkarır. Kaydet'e basınca geçerli olur.")
+        if st.button("Kaydet", key="pos_kaydet", type="primary"):
             kaydet("ayar_pos", lambda: ayarlar.pos_oranlari_ayarla(R, K, yeni_oranlar),
                    basari="POS komisyon oranları kaydedildi.")
 

@@ -131,6 +131,9 @@ def _daire_detayi(d: teslimat.Daire, g: date) -> None:
     if d.iade:
         st.warning(f"Bu müşterinin {tl(d.iade)} satış iadesi var; iadeler dairenin kârından "
                    "düşülmez.")
+    if genis_dugme("➕ Bu daireye gider ekle", key="daire_gider"):
+        st.session_state.update(kasa_sekme="Giderler", _git_gider_daire=t.islem_id)
+        st.switch_page("views/kasa.py")
     st.caption(dokum.bakiye_metni(d.bakiye, "MUSTERI"))
     kayitsiz = _teslim_listesi(t)
     if t.bekliyor:

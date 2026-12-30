@@ -1684,3 +1684,99 @@ def test_teslim_listesi_ekranda_isaretlenir_ve_ana_sayfada_gorunur(at, monkeypat
     ana = " ".join(str(h.proto.body) for h in at.get("html"))
     assert d.ad in ana and "Eksik var" in ana and "&lt;b&gt;kırık&lt;/b&gt;" in ana
     assert f"{n - 1} / {n} ürün teslim edildi" in ana
+
+
+# ---------------------------------------------------------------------------
+# Başladığı işi menüye dönmeden bitirme (kullanıcı isteği)
+# ---------------------------------------------------------------------------
+def _tutar(at):
+    return next(t for t in at.text_input if t.label.startswith("Tutar"))
+
+
+def test_satistan_tahsilata_ve_yeni_satisa(at):
+    from utils.para import tl_metin
+    R = at.session_state["repo"]
+    m = _musteri(R)
+    _satis_ekrani_dolu(at, R)
+    _dugme(at, "Satışı kaydet").click().run()
+    _hatasiz(at)
+    at.button(key="satbtn_tahsilat").click().run()
+    _hatasiz(at)
+    borc = cari.bakiye(R, m)
+    assert at.session_state["islem_secim"] == "💵 Tahsilat"
+    assert at.selectbox(key="tah_musteri_0").value == m
+    assert _tutar(at).value == "" and _dugme(at, "Tahsilatı kaydet").disabled   # tutar boş gelir
+    at.button(key="tah_tamami").click().run()
+    assert _tutar(at).value == tl_metin(borc)
+    _tutar(at).input("1000").run()
+    _dugme(at, "Tahsilatı kaydet").click().run()
+    _hatasiz(at)
+    assert cari.bakiye(R, m) == borc - 1000
+    kutu = " ".join(x.value for x in at.markdown)
+    assert "kalan borcu" in kutu and f"{tl_metin(borc - 1000)} ₺" in kutu
+    at.button(key="tahbtn_yeni_satis").click().run()
+    _hatasiz(at)
+    assert at.selectbox(key="sat_musteri").value is None      # boş satış formu
+    at.run()                                                  # gelen müşteri bir kez uygulanır
+    assert at.session_state["islem_secim"] == "🛒 Satış"
+
+
+def test_ana_sayfadan_geciken_musteriye_tahsilat(at):
+    from services import taksit
+    m = taksit.geciken_musteriler(at.session_state["repo"])[0]
+    at.button(key=f"gec_tahsilat_{m.cari_id}").click().run()
+    _hatasiz(at)
+    assert at.selectbox(key="tah_musteri_0").value == m.cari_id
+    at.selectbox(key="tah_musteri_0").set_value(None).run()   # seçim zorla geri gelmez
+    assert at.selectbox(key="tah_musteri_0").value is None
+
+
+def test_cari_kartindan_satis_tahsilat_ve_bekleyen_teslim(at, monkeypatch):
+    from services import teslimat
+    from views import ortak
+    R = at.session_state["repo"]
+    t = teslimat.bekleyenler(R)[0]
+    # Başka müşterinin yarım satışı: ürünler durur, müşteri değişir
+    digeri = next(c.cari_id for c in cari.cari_listesi(R)
+                  if c.tip == "MUSTERI" and c.cari_id != t.cari_id)
+    at.switch_page("views/islem_gir.py").run()
+    at.selectbox(key="sat_musteri").set_value(digeri).run()
+    vid = _sepete_ekle(at, R)
+    monkeypatch.setattr(ortak, "secimli_tablo", _ilk_satir_secili)
+
+    def karti_ac():
+        at.switch_page("views/cariler.py").run()
+        at.text_input(key="cari_ara").input(t.cari_ad).run()
+        _hatasiz(at)
+
+    karti_ac()
+    assert "Bekleyen teslimler" in " ".join(x.value for x in at.markdown)
+    assert t.adres in _html(at)
+    at.button(key="cari_kutu_satis").click().run()
+    _hatasiz(at)
+    assert at.session_state["sat_musteri_secili"] == t.cari_id
+    assert [s["varyant_id"] for s in at.session_state["sepet_satis"]] == [vid]
+    assert any("Yarım kalan" in i.value for i in at.info)
+    karti_ac()
+    at.button(key="cari_kutu_tahsilat").click().run()
+    _hatasiz(at)
+    assert at.selectbox(key="tah_musteri_0").value == t.cari_id
+
+
+def test_daireden_gider_ekle(at, monkeypatch):
+    from services import teslimat
+    from views import daire as daire_ekrani
+    monkeypatch.setattr(daire_ekrani, "secimli_tablo", _ilk_satir_secili)
+    R = at.session_state["repo"]
+    d = teslimat.daireler(R)[0]
+    at.switch_page("views/raporlar.py").run()
+    at.button(key="daire_gider").click().run()
+    _hatasiz(at)
+    assert at.session_state["kasa_sekme"] == "Giderler"
+    assert at.selectbox(key="gid_daire_0").value == d.teslimat.islem_id
+    assert at.selectbox(key="gid_kat_0").value == "Nakliye"
+    _tutar(at).input("500").run()
+    _dugme(at, "Gideri kaydet").click().run()
+    _hatasiz(at)
+    assert teslimat.daireler(R)[0].kar == d.kar - 500
+    assert at.selectbox(key="gid_daire_1").value is None      # sonraki gider genel

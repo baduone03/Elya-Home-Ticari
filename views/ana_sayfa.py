@@ -11,7 +11,7 @@ import streamlit as st
 from services import ayarlar, stok, taksit, teslimat
 from utils.para import tl
 from utils.tarih import bugun, gosterim, gunlu
-from views.ortak import bekleyen_bildirimi_goster, repo
+from views.ortak import bekleyen_bildirimi_goster, islem_ac, repo
 
 ILK = 5     # kartta görünen kayıt; tamamı listede
 
@@ -55,7 +55,9 @@ st.html("""
   .ey-gtop { padding: 0 16px; color: #666; }
   .ey-bos { padding: 14px 16px; color: #1f6b4a; }
   .ey-bos.notr { color: #6b6b6b; }
-  [class*="st-key-geciken_CAR"] { padding: 0 16px; flex-wrap: nowrap; }
+  [class*="st-key-geciken_CAR"] { padding: 0 16px 6px; }
+  [class*="st-key-gecdugme_"] { flex-wrap: nowrap; }
+  [class*="st-key-gecdugme_"] button, [class*="st-key-gecdugme_"] a { padding: 0 8px; }
   .ey-gec b { display: block; overflow-wrap: anywhere; }
   .ey-gec .tutar { font-weight: 700; color: #b91c1c; }
   .ey-gec small { display: block; color: #757575; font-size: .85rem; }
@@ -72,10 +74,9 @@ st.html("""
 st.html(f'<div class="ey-ust"><b>Bugün</b><small>{gunlu(g)}</small></div>')
 with st.container(horizontal=True, key="hizli_dugmeler"):
     if st.button("🛒 Yeni satış", key="hizli_satis", type="primary", width="stretch"):
-        st.session_state.pop("satis_ozet", None)     # son satışın özeti değil, boş form
-        git("islem_gir", _git_islem="🛒 Satış")
+        islem_ac("🛒 Satış")
     if st.button("💵 Tahsilat al", key="hizli_tahsilat", width="stretch"):
-        git("islem_gir", _git_islem="💵 Tahsilat")
+        islem_ac("💵 Tahsilat")
 
 
 def baslik(ad: str, sayi: int | None, sinif: str = "") -> str:
@@ -131,15 +132,18 @@ def daire_karti() -> None:
 
 # --- Ödemesi geciken müşteriler ----------------------------------------------------
 def geciken_satiri(m: taksit.GecikenMusteri, sablon: str) -> None:
-    with st.container(horizontal=True, vertical_alignment="center", key=f"geciken_{m.cari_id}"):
+    with st.container(key=f"geciken_{m.cari_id}", gap="small"):
         st.html(f'<div class="ey-gec"><b>{html.escape(m.ad)}</b>'
                 f'<span class="tutar">{tl(m.kalan)}</span>'
-                f'<small>Son ödeme: {gosterim(m.vade)} · {m.gun} gün geçti</small></div>',
-                width="stretch")
-        if wa := taksit.musteri_hatirlatma_linki(m, sablon):
-            st.link_button("💬 Hatırlat", wa, width="content")
-        else:
-            st.caption("Telefon yok", width="content")
+                f'<small>Son ödeme: {gosterim(m.vade)} · {m.gun} gün geçti</small></div>')
+        with st.container(horizontal=True, vertical_alignment="center", gap="small",
+                          key=f"gecdugme_{m.cari_id}"):
+            if st.button("💵 Tahsilat al", key=f"gec_tahsilat_{m.cari_id}", width="stretch"):
+                islem_ac("💵 Tahsilat", m.cari_id)
+            if wa := taksit.musteri_hatirlatma_linki(m, sablon):
+                st.link_button("💬 Hatırlat", wa, width="stretch")
+            else:
+                st.caption("Telefon yok", width="content")
 
 
 def geciken_karti() -> None:

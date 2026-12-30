@@ -175,10 +175,10 @@ Tek seferlik; sonra günlük kullanıma geçilir.
 | Ne oldu? | Nereye? |
 |---|---|
 | Ürün sattım | Ana Sayfa → **Yeni satış** (ya da İşlem Gir → Satış) (açık hesap; para gelince Tahsilat) |
-| Müşteri ödeme yaptı | İşlem Gir → **Tahsilat** |
+| Müşteri ödeme yaptı | Satış özetinde, Ana Sayfa'da ya da müşterinin kartında **Tahsilat al** |
 | Mal aldım | İşlem Gir → Alış |
 | Tedarikçiye para verdim | İşlem Gir → Ödeme |
-| Kira/elektrik/nakliye | Kasa → Giderler |
+| Kira/elektrik/nakliye | Kasa → Giderler (dairenin gideri: Raporlar → Daireler → **Bu daireye gider ekle**) |
 | Bankaya nakit yatırdım | Kasa → Bankaya aktar |
 | Bankadan nakit çektim | Banka → Kasaya aktar |
 | Yanlış girdim | Listede satırı işaretle → 🗑 Sil (kayıt silinmez, ters kayıt atılır) |

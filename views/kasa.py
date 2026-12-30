@@ -33,7 +33,8 @@ st.caption("Kasa yalnızca nakit paradır (elden alınan ve verilen para). Banka
 
 # Emojisiz kısa etiketler: telefonda (390 px) tek satıra sığsın
 tab_hareket, tab_gider, tab_gunsonu, tab_aktar, tab_acilis = st.tabs(
-    ["Hareketler", "Giderler", "Gün sonu", "Bankaya aktar", "Açılış"], key="kasa_sekme")
+    ["Hareketler", "Giderler", "Gün sonu", "Bankaya aktar", "Açılış"], key="kasa_sekme",
+    on_change="rerun")
 
 with tab_hareket:
     try:

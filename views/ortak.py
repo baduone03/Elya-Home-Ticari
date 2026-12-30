@@ -261,7 +261,8 @@ _STIL = """
 [data-testid="stHeaderLogo"] { height: 2.2rem !important; }
 .oz-s { display: flex; justify-content: space-between; gap: .6rem; padding: .1rem 0; }
 .oz-s > :last-child { white-space: nowrap; text-align: right; }
-.oz-son:first-child { border-top: 0 !important; margin-top: 0 !important; }
+.oz-son:first-child { border-top: 0 !important; margin-top: 0 !important;
+  padding: 0 0 .75rem !important; }
 .oz-son { border-top: 1px dashed #dfcfa9; margin-top: .3rem; padding: .4rem 0 .3rem 0; font-weight: 700; }
 /* Ana sayfa hızlı düğmeleri: büyük dokunma alanı */
 [class*="st-key-hizli"] button { min-height: 3.1rem; font-size: 1.05rem; }
@@ -419,6 +420,22 @@ _KUTUYA_GIT = """
 })();
 </script>
 """
+
+
+def islem_hazirla(islem: str, cari_id: str = "") -> None:
+    """İşlem Gir'i istenen işlemle (varsa cari seçili) açılmaya hazırlar; sayfayı değiştirmez."""
+    g = st.session_state
+    g.pop("satis_ozet", None)                       # son satışın özeti değil, form açılsın
+    for ad in ("satis", "tahsilat"):
+        g.pop(_k(ad, "sonuc"), None)
+    g["_git_islem"] = islem
+    g["_git_cari"] = cari_id
+
+
+def islem_ac(islem: str, cari_id: str = "") -> None:
+    """Başka sayfadan İşlem Gir'e geçiş: müşteri aranmadan işe devam edilir."""
+    islem_hazirla(islem, cari_id)
+    st.switch_page("views/islem_gir.py")
 
 
 def kutuya_git(key: str) -> None:

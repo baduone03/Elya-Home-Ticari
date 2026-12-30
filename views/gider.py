@@ -20,9 +20,14 @@ def gider_girisi(R, K, bas, bit) -> None:
     """bas, bit: altta listelenen tarih aralığı (dışında kalan gider için bilgi verilir)."""
     kayit_sonucu_goster("gider")
     v = st.session_state.get("_surum_gider", 0)
+    kategoriler = ayarlar.oku(R).gider_kategorileri
+    if gelen := st.session_state.pop("_git_gider_daire", ""):   # Raporlar > Daireler'den
+        st.session_state[f"gid_daire_{v}"] = gelen
+        if "Nakliye" in kategoriler:        # daireye kira değil çoğunlukla nakliye yazılır
+            st.session_state[f"gid_kat_{v}"] = "Nakliye"
     with st.container(border=True, key="gider_girisi"):
         st.markdown("#### ➕ Gider gir")
-        kategori = st.selectbox("Kategori *", ayarlar.oku(R).gider_kategorileri, key=f"gid_kat_{v}",
+        kategori = st.selectbox("Kategori *", kategoriler, key=f"gid_kat_{v}",
                                 help="Kategoriler Ayarlar ekranından düzenlenir.")
         g = bugun()
         # Anahtarda bugün var: gece açık kalan ekranda dünün tarihi seçili kalmasın

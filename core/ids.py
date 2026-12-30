@@ -42,6 +42,8 @@ ONEKLER = {
     "paket": "PKT",
     "paket_kalem": "PKK",
     "satis_paket": "SPK",
+    "teklif": "TKL",
+    "teklif_kalem": "TKK",
     "siparis": "SPR",
     "siparis_satir": "SPS",
     "siparis_teslim": "SPT",

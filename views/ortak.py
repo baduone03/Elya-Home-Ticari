@@ -183,6 +183,12 @@ _STIL = """
   }
   h1 { font-size: 1.55rem !important; padding-bottom: .25rem !important; }
   [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
+  /* İşlem Gir'deki 5 seçenek telefonda tek satır */
+  .st-key-islem_secim [role="radiogroup"] { flex-wrap: nowrap !important; }
+  .st-key-islem_secim [role="radiogroup"] > button { flex: 1 1 auto; min-width: 0;
+    padding-left: .2rem !important; padding-right: .2rem !important; }
+  .st-key-islem_secim button p { font-size: .8rem !important; white-space: nowrap; }
+  .st-key-islem_secim button span { margin-right: .1rem !important; }
 }
 /* "?" yardım simgesi: parmakla rahat basılsın (simge biraz büyük, dokunma alanı geniş) */
 [data-testid="stTooltipIcon"] button[aria-label^="Help"] { position: relative; }
@@ -228,7 +234,8 @@ _STIL = """
   border-radius: .5rem !important; border-width: 1px !important; }
 .st-key-fatura_tur [role="radiogroup"] > button:not([aria-checked="true"]) {
   border: 1px solid rgba(49, 51, 63, .2) !important; }
-.oz-s { display: flex; justify-content: space-between; padding: .1rem 0; }
+.oz-s { display: flex; justify-content: space-between; gap: .6rem; padding: .1rem 0; }
+.oz-s > :last-child { white-space: nowrap; text-align: right; }
 .oz-son { border-top: 1px dashed #dfcfa9; margin-top: .3rem; padding: .4rem 0 .3rem 0; font-weight: 700; }
 /* Ana sayfa hızlı düğmeleri: büyük dokunma alanı */
 [class*="st-key-hizli"] button { min-height: 3.1rem; font-size: 1.05rem; }
@@ -405,7 +412,7 @@ def stil_yukle() -> None:
 # ---------------------------------------------------------------------------
 # Kalıcı form durumu (adımlı satış vb.)
 # ---------------------------------------------------------------------------
-KALICI_ONEKLER = ("sat_", "pk_")   # satış; Stok > Paketler
+KALICI_ONEKLER = ("sat_", "pk_", "tkl_")   # satış; Stok > Paketler; teklif
 
 
 def kalici_durumu_koru() -> None:

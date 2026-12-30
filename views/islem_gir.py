@@ -1,4 +1,4 @@
-"""İşlem Gir: fatura (satış / alış), tahsilat, ödeme, devir. (Gider: Kasa > Giderler.)
+"""İşlem Gir: fatura (satış / alış), teklif, tahsilat, ödeme, devir. (Gider: Kasa > Giderler.)
 
 Telefonda hızlı kullanım için sekmeler yerine işlem seçici kullanılır; yalnızca seçilen
 işlemin ekranı çizilir. Satış iki sayfadır: müşteri + ürünler + açık hesap (kaydet) →
@@ -53,6 +53,7 @@ from views.daire import daire_alani
 from views.paket import (
     SAT_PAKET_SEC, eksik_urunler, paket_hazir, paket_sepeti, paket_toplami, paket_var_mi,
 )
+from views.teklif import satis_teklifi, teklif_ekrani
 from views.sepet import kart_sepeti, kisa_ad, parca_eksik, parca_uyarisi, sepetten_cikar
 
 bekleyen_bildirimi_goster()
@@ -68,7 +69,7 @@ CIKIS_AD = {**HESAP_AD, **{kid: k.etiket for kid, k in KARTLAR.items()}}
 AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
 
-ISLEMLER = ["📄 Fatura", "💵 Tahsilat", "📤 Ödeme", "📒 Devir"]
+ISLEMLER = ["📄 Fatura", "📋 Teklif", "💵 Tahsilat", "📤 Ödeme", "📒 Devir"]
 # 2×2 düğme: üst satır Satış / Alış, altında Satış iade / Alış iade (kullanıcı isteği)
 FATURA_TURLERI = ["Satış", "Alış", "Satış iade", "Alış iade"]
 FATURA_SIMGE = {"Satış": "🛒", "Alış": "📥", "Satış iade": "↩️", "Alış iade": "↪️"}
@@ -321,6 +322,7 @@ def satis_ekrani() -> None:
 
     # 2) Paket ve ürün kartları, özet, not
     paketler = paket_sepeti()
+    teklif_id = satis_teklifi()
     satirlar = kart_sepeti(SAT_SEPET, "sat_", "satis_fiyat", stok_uyarisi=True, parcali="satis",
                            hizmetli=True, bos_not=not paketler)
     dolu = bool(satirlar or paketler)
@@ -368,7 +370,7 @@ def satis_ekrani() -> None:
                                       cari_id=musteri,
                                       vade=dokum.vade_baslangici(bugun(), teslim)
                                       + timedelta(days=gun or 30), vade_gun=gun,
-                                      fis_odeme_sekli=odeme_sekli or "",
+                                      fis_odeme_sekli=odeme_sekli or "", teklif_id=teklif_id,
                                       aciklama=g.get("sat_aciklama", ""),
                                       teslimat=satis.TeslimatGirdisi(
                                           planlanan_tarih=teslim, adres=daire) if daire else None,
@@ -1006,6 +1008,6 @@ def fatura_ekrani() -> None:
 
 
 {
-    "📄 Fatura": fatura_ekrani, "💵 Tahsilat": tahsilat_ekrani,
+    "📄 Fatura": fatura_ekrani, "📋 Teklif": teklif_ekrani, "💵 Tahsilat": tahsilat_ekrani,
     "📤 Ödeme": odeme_ekrani, "📒 Devir": devir_ekrani,
 }.get(secim, fatura_ekrani)()

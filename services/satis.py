@@ -22,7 +22,7 @@ from decimal import Decimal
 from core import schema
 from core.ids import yeni_id
 from core.repo import Repo
-from services import aktarim, ayarlar, paket, parca, stok, taksit
+from services import aktarim, ayarlar, paket, parca, stok, taksit, teklif
 from services.ortak import (
     SIFIR, IsKuraliHatasi, SatirGirdisi, YazmaPaketi, kasa_hesabi, log_satiri, metin,
     islem_servisi, satirlari_coz, tutar, silinmis_cari_engeli,
@@ -225,12 +225,13 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
                    aktarim_cari_id: str | None = None,
                    zaman: datetime | None = None, _tur: str = "Taksitli",
                    vade_gun: int = 0, fis_odeme_sekli: str = "", paketler=(),
-                   islem_id: str) -> str:
+                   teklif_id: str = "", islem_id: str) -> str:
     """TAKSİTLİ: müşteri ZORUNLU; cari borç + toplam.
 
     Peşinat > 0 ise kasa + peşinat ve cari alacak + peşinat. Kalan tutar taksit
     sayısına eşit bölünür; kuruş farkı son taksite eklenir; vadeler aylık.
     paketler: satılan hazır paketler (services/paket.py `ac`); yalnız paket de satılabilir.
+    teklif_id: satış bir tekliften geldiyse; teklif bu satışa bağlanır (services/teklif.py).
     """
     paket_satirlari, satis_paketleri = paket.ac(repo, paketler)
     girdiler = (satirlari_coz(satirlar, fiyat_sifir_olabilir=True)
@@ -285,6 +286,8 @@ def taksitli_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str,
     detay += f", {len(plan)} taksit, {len(girdiler)} kalem"
     if satis_paketleri:
         detay += ", paket: " + ", ".join(f"{sp.adet} × {sp.ad}" for sp in satis_paketleri)
+    if teklif_id:
+        teklif.satisa_bagla(repo, p, teklif_id, islem_id)
     p.ekle(schema.LOG, log_satiri(kullanici, "SATIS", islem_id, detay))
     p.yaz(repo)
     return islem_id
@@ -296,7 +299,7 @@ def acik_hesap_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str, vade
                      eksi_stok_izni: bool | None = None, zaman: datetime | None = None,
                      aktarim_cari_id: str | None = None, vade_gun: int = 0,
                      fis_odeme_sekli: str = "", paketler=(),
-                     islem_id: str | None = None) -> str:
+                     teklif_id: str = "", islem_id: str | None = None) -> str:
     """AÇIK HESAP / VERESİYE: taksitli ile aynı, tek taksit.
 
     vade_gun: fişte yazacak ödeme vadesi (gün); 0 ise fişte vade yazmaz.
@@ -310,7 +313,7 @@ def acik_hesap_satis(repo: Repo, kullanici: str, *, satirlar, cari_id: str, vade
         aciklama=aciklama, teslimat=teslimat, eksi_stok_izni=eksi_stok_izni,
         aktarim_cari_id=aktarim_cari_id, zaman=zaman, _tur="Açık hesap", vade_gun=vade_gun,
         fis_odeme_sekli=fis_odeme_sekli, paketler=paketler,
-        islem_id=islem_id)
+        teklif_id=teklif_id, islem_id=islem_id)
 
 
 def _teslimat_kaydi(t: TeslimatGirdisi, islem_id: str, musteri: dict) -> dict:

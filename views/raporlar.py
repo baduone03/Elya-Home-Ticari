@@ -26,7 +26,8 @@ ay = c2.selectbox("Ay", list(range(1, 13)), index=g.month - 1, key="rapor_ay",
                   format_func=lambda a: AYLAR[a - 1])
 bas, bit = rapor.ay_araligi(yil, ay)
 
-tab_ozet, tab_daire, tab_favori = st.tabs(["Özet", "Daireler", "Favoriler"], key="rapor_sekme")
+tab_ozet, tab_daire, tab_favori = st.tabs(["Özet", "Daireler", "Favoriler"], key="rapor_sekme",
+                                       on_change="rerun")
 
 with tab_daire:
     daire_sekmesi()

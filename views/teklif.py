@@ -318,7 +318,7 @@ def _satisa_aktar(teklif_id: str) -> None:
         [f"Teklif {t.no}"] + [f"{a}: {d.lower()}" for a, d in t.kapsam] + ([t.notlar] if t.notlar
                                                                             else []))
     g[SAT_TEKLIF] = {"id": t.teklif_id, "no": t.no, "paket_id": pk.paket_id}
-    g["islem_secim"], g["fatura_tur"] = "📄 Fatura", "Satış"
+    g["islem_secim"] = "🛒 Satış"
     g.pop("satis_ozet", None)
     g.pop(OZET, None)
     secimi_temizle()

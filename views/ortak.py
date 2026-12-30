@@ -183,12 +183,24 @@ _STIL = """
   }
   h1 { font-size: 1.55rem !important; padding-bottom: .25rem !important; }
   [data-testid="stMetricValue"] { font-size: 1.35rem !important; }
-  /* İşlem Gir'deki 5 seçenek telefonda tek satır */
-  .st-key-islem_secim [role="radiogroup"] { flex-wrap: nowrap !important; }
-  .st-key-islem_secim [role="radiogroup"] > button { flex: 1 1 auto; min-width: 0;
-    padding-left: .2rem !important; padding-right: .2rem !important; }
-  .st-key-islem_secim button p { font-size: .8rem !important; white-space: nowrap; }
-  .st-key-islem_secim button span { margin-right: .1rem !important; }
+  /* İşlem Gir'deki 4 günlük işlem telefonda tek satır, menü altında */
+  .st-key-islem_satiri > * { width: 100% !important; flex: 1 1 100% !important; }
+  .st-key-islem_ana [role="radiogroup"] { flex-wrap: nowrap !important; width: 100%; }
+  .st-key-islem_ana [role="radiogroup"] > button { flex: 1 1 auto; min-width: 0;
+    padding-left: .3rem !important; padding-right: .3rem !important; }
+  .st-key-islem_ana button p { font-size: .9rem !important; white-space: nowrap; }
+  .st-key-islem_satiri [data-testid="stPopover"] button { width: 100%; }
+  /* Satış: sütunlar alt alta; sağ sütun "yok" sayılır ki kaydet çubuğu tüm ekran boyunca
+     altta yapışık kalsın */
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-satis_sag) {
+    flex-direction: column; flex-wrap: nowrap; gap: 1rem; }
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-satis_sag)
+    > [data-testid="stColumn"] { width: 100% !important; flex: none !important; }
+  [data-testid="stColumn"]:has(.st-key-satis_sag),
+  [data-testid="stColumn"] > [data-testid="stVerticalBlock"]:has(.st-key-satis_sag),
+  [data-testid="stLayoutWrapper"]:has(> .st-key-satis_sag),
+  .st-key-satis_sag { display: contents !important; }
+  .st-key-satis_bos { display: none !important; }
 }
 /* "?" yardım simgesi: parmakla rahat basılsın (simge biraz büyük, dokunma alanı geniş) */
 [data-testid="stTooltipIcon"] button[aria-label^="Help"] { position: relative; }
@@ -227,15 +239,29 @@ _STIL = """
   min-width: 2.2rem; }
 /* Satış/alış özet kutusu */
 [class*="st-key-ozet_"] { background: #fdf8ee; }
-/* Fatura türü 2×2: Satış / Alış, altında Satış iade / Alış iade */
-.st-key-fatura_tur [role="radiogroup"] { display: grid !important;
-  grid-template-columns: 1fr 1fr; gap: .35rem; }
-.st-key-fatura_tur [role="radiogroup"] > button { width: 100%; margin: 0 !important;
-  border-radius: .5rem !important; border-width: 1px !important; }
-.st-key-fatura_tur [role="radiogroup"] > button:not([aria-checked="true"]) {
-  border: 1px solid rgba(49, 51, 63, .2) !important; }
+/* Satış ekranı, bilgisayar: toplam ve kaydet sağda, kaydırınca yerinde durur */
+@media (min-width: 641px) {
+  [data-testid="stMainBlockContainer"] { padding-top: 4.5rem !important; }
+  [data-testid="stColumn"]:has(.st-key-satis_sag) { position: sticky; top: 4.5rem;
+    align-self: flex-start; }
+}
+/* Yalnızca stil/betik taşıyan görünmez öğeler sayfanın üstünde boşluk açmasın */
+[data-testid="stElementContainer"]:has(> [data-testid="stHtml"] > script:only-child),
+[data-testid="stElementContainer"]:has(> [data-testid="stHtml"] > style:only-child),
+[data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"] style:only-child) {
+  position: absolute; }
+/* Boş cari listesi: uyarı ile "ekle" düğmesi yan yana */
+[class*="st-key-cari_yok_"] { flex-wrap: nowrap !important; }
+[class*="st-key-cari_yok_"] > :first-child { flex: 1 1 auto; min-width: 0; }
+[class*="st-key-cari_yok_"] > :last-child { flex: none; }
+/* Menünün en üstündeki marka */
+[data-testid="stSidebarLogo"] { height: 3.6rem !important; max-width: 100%; margin: 0; }
+[data-testid="stSidebarHeader"] { height: auto !important; padding-top: 1rem;
+  padding-bottom: .75rem; }
+[data-testid="stHeaderLogo"] { height: 2.2rem !important; }
 .oz-s { display: flex; justify-content: space-between; gap: .6rem; padding: .1rem 0; }
 .oz-s > :last-child { white-space: nowrap; text-align: right; }
+.oz-son:first-child { border-top: 0 !important; margin-top: 0 !important; }
 .oz-son { border-top: 1px dashed #dfcfa9; margin-top: .3rem; padding: .4rem 0 .3rem 0; font-weight: 700; }
 /* Ana sayfa hızlı düğmeleri: büyük dokunma alanı */
 [class*="st-key-hizli"] button { min-height: 3.1rem; font-size: 1.05rem; }

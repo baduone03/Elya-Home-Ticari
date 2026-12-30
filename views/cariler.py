@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 
-from services import cari, cari_virman, dokum, fis_pdf, taksit
+from services import ayarlar, cari, cari_virman, dokum, fis_pdf, taksit
 from services.ortak import IsKuraliHatasi
 from utils import telefon
 from utils.para import tl
@@ -77,6 +77,14 @@ with tab_liste:
     tip_kod = {"Müşteri": "MUSTERI", "Tedarikçi": "TEDARIKCI"}.get(tip_sec)
     gosterilen = [c for c in cariler
                   if (tip_kod is None or c.tip == tip_kod) and (not arama or arama in c.ad.casefold())]
+    # Ana Sayfa'daki "Gecikenleri aç": yalnızca oradan gelince görünür, sayfadan çıkınca kalkar
+    gecikenler: dict[str, taksit.GecikenMusteri] = {}
+    if st.session_state.get("cari_geciken"):
+        st.toggle("Yalnızca ödemesi gecikenler", key="cari_geciken")
+        gecikenler = {m.cari_id: m for m in taksit.geciken_musteriler(R)}
+        harita = {c.cari_id: c for c in gosterilen}
+        gosterilen = [harita[i] for i in gecikenler if i in harita]
+    liste_adi = f"cari_liste_{tip_sec}_{arama}" + ("_geciken" if gecikenler else "")
 
     oz = cari.bakiye_ozeti(cariler)
     m1, m2 = st.columns(2)
@@ -91,20 +99,27 @@ with tab_liste:
         st.caption("☑️ Carinin başındaki kutucuğu işaretleyin: altta ne yapılacağını seçeceğiniz "
                    "kutu ve geçmiş alışverişleri açılır.")
         lsec = secimli_tablo(pd.DataFrame([{
-            "Ad": c.ad, "Tip": TIP_AD.get(c.tip, c.tip), "Bakiye": tl(abs(c.bakiye)),
+            "Ad": c.ad,
+            **({"Geciken": tl(gecikenler[c.cari_id].kalan),
+                "Gecikme": f"{gecikenler[c.cari_id].gun} gün"} if gecikenler else {}),
+            "Tip": TIP_AD.get(c.tip, c.tip), "Bakiye": tl(abs(c.bakiye)),
             "Durum": durum(c.bakiye), "Telefon": telefon.gosterim(c.telefon), "Adres": c.adres,
-        } for c in gosterilen]), f"cari_liste_{tip_sec}_{arama}", tek=True)
+        } for c in gosterilen]), liste_adi, tek=True)
         if lsec:
             sc = gosterilen[lsec[0]]
-            with islem_kutusu(f"cari_liste_{tip_sec}_{arama}", f"**{sc.ad}** seçildi"):
+            with islem_kutusu(liste_adi, f"**{sc.ad}** seçildi"):
                 d1, d2 = st.columns(2)
                 d1.button("📄 Hesap ekstresi", key="cari_kutu_ekstre", width="stretch",
                           on_click=sekmeye_git, args=(SEKMELER[3], "ekstre_cari", sc.cari_id))
                 d2.button("✏️ Düzenle", key="cari_kutu_duzenle", width="stretch",
                           disabled=cari.sabit_mi(sc.cari_id),
                           on_click=sekmeye_git, args=(SEKMELER[2], "cari_duzenle_sec", sc.cari_id))
-                if wa := taksit.whatsapp_linki(sc.telefon, ""):
-                    st.link_button("💬 WhatsApp'tan yaz", wa, width="stretch")
+                wa = (taksit.musteri_hatirlatma_linki(gecikenler[sc.cari_id],
+                                              ayarlar.oku(R).whatsapp_sablonu)
+                      if gecikenler else taksit.whatsapp_linki(sc.telefon, ""))
+                if wa:
+                    st.link_button("💬 Ödemeyi hatırlat" if gecikenler
+                                   else "💬 WhatsApp'tan yaz", wa, width="stretch")
                 if not cari.sabit_mi(sc.cari_id):
                     if st.button("🗑 Cariyi sil", type="primary", key="cari_kutu_sil",
                                  width="stretch"):

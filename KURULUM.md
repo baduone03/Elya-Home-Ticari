@@ -174,9 +174,9 @@ Tek seferlik; sonra günlük kullanıma geçilir.
 
 | Ne oldu? | Nereye? |
 |---|---|
-| Ürün sattım | İşlem Gir → **Fatura → Satış** (açık hesap; para gelince Tahsilat) |
+| Ürün sattım | Ana Sayfa → **Yeni satış** (ya da İşlem Gir → Satış) (açık hesap; para gelince Tahsilat) |
 | Müşteri ödeme yaptı | İşlem Gir → **Tahsilat** |
-| Mal aldım | İşlem Gir → Fatura → Alış |
+| Mal aldım | İşlem Gir → Alış |
 | Tedarikçiye para verdim | İşlem Gir → Ödeme |
 | Kira/elektrik/nakliye | Kasa → Giderler |
 | Bankaya nakit yatırdım | Kasa → Bankaya aktar |

@@ -8,7 +8,7 @@ import pytest
 from core import schema
 from services import cari, dokum, fis_pdf, iptal, paket, satis, stok, teklif
 from services.ortak import IsKuraliHatasi
-from tests.test_arayuz import _dugme, _hatasiz, at  # noqa: F401
+from tests.test_arayuz import _dugme, _hatasiz, _islem, at  # noqa: F401
 from tests.test_paket import _uid, _urun, ev  # noqa: F401
 from tests.yardimci import K, musteri
 from utils.tarih import bugun
@@ -173,7 +173,7 @@ def test_pdf_tek_sayfa(repo):
 def test_ekrandan_teklif_ve_satisa_aktarma(at):  # noqa: F811
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("📋 Teklif").run()
+    _islem(at, "📋 Teklif")
     _hatasiz(at)
     p, = paket.paketler(R)
     sayilar = {s: len(R.read(s)) for s in schema.SEKMELER}
@@ -199,7 +199,7 @@ def test_ekrandan_teklif_ve_satisa_aktarma(at):  # noqa: F811
 
     _dugme(at, "satışa aktar").click().run()
     _hatasiz(at)
-    assert at.session_state["islem_secim"] == "📄 Fatura"
+    assert at.session_state["islem_secim"] == "🛒 Satış"
     assert at.text_input(key="sat_daire").value == "Örnek Evler 7"
     assert at.date_input(key="sat_teslim").value == t.teslim_tarihi
     assert len(R.read(schema.ISLEMLER)) == sayilar[schema.ISLEMLER]   # henüz satış yok

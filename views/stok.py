@@ -87,6 +87,12 @@ with tab_liste:
         v for v in kalemler
         if not a or a in f"{v.urun_ad} {v.renk} {v.ebat} {v.kategori}".casefold()
     ]
+    # Ana Sayfa'daki "Kritik ürünleri aç": yalnızca oradan gelince görünür
+    yalniz_kritik = bool(st.session_state.get("stok_kritik"))
+    if yalniz_kritik:
+        st.toggle("Yalnızca kritik stoktakiler", key="stok_kritik")
+        kritik_urunler = {v.urun_id for v in kalemler if v.aktif and v.kritik}
+        gosterilen = [v for v in gosterilen if v.urun_id in kritik_urunler]
     # Aynı ürün kaydının renkleri/döşemeleri tek satırda toplanır (Stok = renklerin toplamı)
     gruplar: dict[str, list] = {}
     for v in gosterilen:
@@ -113,6 +119,7 @@ with tab_liste:
     m4.metric("Stok değeri (satış)",
               tl(sum((v.satis_fiyat * max(v.stok, 0) for v in aktifler), 0)))
 
+    stok_tablosu = "stok_liste_kritik" if yalniz_kritik else "stok_liste"
     if not gosterilen:
         st.info("Gösterilecek ürün yok. Eklemek için 'Yeni ürün' sekmesini kullanın.")
     else:
@@ -143,11 +150,11 @@ with tab_liste:
 
         st.caption("☑️ Ürünün başındaki kutucuğu işaretleyin: altta ne yapılacağını seçeceğiniz "
                    "kutu açılır.")
-        ssec = secimli_tablo(df.style.apply(_renk, axis=1), "stok_liste")
+        ssec = secimli_tablo(df.style.apply(_renk, axis=1), stok_tablosu)
         if ssec:
             secilen = [v for n in ssec for v in satir_gruplari[n]]
             v0 = secilen[0]
-            with islem_kutusu("stok_liste", f"**{len(ssec)} ürün seçildi**" if len(ssec) > 1
+            with islem_kutusu(stok_tablosu, f"**{len(ssec)} ürün seçildi**" if len(ssec) > 1
                               else f"**{v0.urun_ad}** seçildi"):
                 if len(ssec) == 1 and len(secilen) > 1:
                     # Renkli ürün: düzenle/hareketler için renk seçilir

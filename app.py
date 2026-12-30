@@ -39,7 +39,7 @@ os.environ["ELYA_KOD_SURUMU"] = _surum
 
 from core.auth import giris_kontrolu  # noqa: E402
 from core.repo import RepoHatasi, demo_modu, get_repo  # noqa: E402
-from utils.marka import marka_html  # noqa: E402
+from utils.marka import marka_svg  # noqa: E402
 from views.ortak import kalici_durumu_koru, stil_yukle  # noqa: E402
 
 stil_yukle()
@@ -66,9 +66,9 @@ except Exception as e:
 # Adımlı formların (satış) değerleri sayfa/adım değişince kaybolmasın
 kalici_durumu_koru()
 
-# 3) Kenar menüsü
+# 3) Kenar menüsü: marka en üstte (telefonda menü kapalıyken de üst çubukta görünür)
+st.logo(marka_svg(), size="large")
 with st.sidebar:
-    st.html(marka_html("1.35rem", "2.8rem"))
     if demo_modu():
         st.warning("DEMO MODU — veriler bellekte, kalıcı değil.")
     st.caption(kullanici)

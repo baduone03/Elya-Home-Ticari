@@ -19,6 +19,17 @@ def _madalyon_uri() -> str:
     return "data:image/jpeg;base64," + base64.b64encode(MADALYON.read_bytes()).decode("ascii")
 
 
+@lru_cache(maxsize=1)
+def marka_svg() -> str:
+    """Menünün en üstündeki marka (`st.logo`): ev simgesi + işletme adı, tek resim."""
+    ad = "".join(f"<tspan fill='rgb{renk}'>{escape(p)}</tspan>" for p, renk in FIRMA_RENKLI)
+    return ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 236 60'>"
+            "<defs><clipPath id='d'><circle cx='30' cy='30' r='30'/></clipPath></defs>"
+            f"<image href='{_madalyon_uri()}' width='60' height='60' clip-path='url(#d)'/>"
+            "<text x='72' y='40' font-size='29' font-weight='700' xml:space='preserve' "
+            f"font-family='Source Sans Pro,Source Sans,Segoe UI,Arial,sans-serif'>{ad}</text></svg>")
+
+
 def marka_html(yazi: str = "1.2rem", logo: str = "2.6rem") -> str:
     """Logo simgesi + renkli işletme adı (HTML; resim gömülüdür, indirilen fişte de görünür)."""
     ad = "".join(f"<span style='color:rgb{renk}'>{escape(p)}</span>" for p, renk in FIRMA_RENKLI)

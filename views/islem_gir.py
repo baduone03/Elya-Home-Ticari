@@ -1,7 +1,7 @@
-"""İşlem Gir: fatura (satış / alış), teklif, tahsilat, ödeme, devir. (Gider: Kasa > Giderler.)
+"""İşlem Gir: günlük işlemler (Satış, Tahsilat, Alış, Ödeme) doğrudan düğmelerde; Teklif, iadeler
+ve Devir yandaki açılır menüde. (Gider: Kasa > Giderler.)
 
-Telefonda hızlı kullanım için sekmeler yerine işlem seçici kullanılır; yalnızca seçilen
-işlemin ekranı çizilir. Satış iki sayfadır: müşteri + ürünler + açık hesap (kaydet) →
+Yalnızca seçilen işlemin ekranı çizilir. Satış iki sayfadır: müşteri + ürünler + açık hesap (kaydet) →
 satış özeti ve PDF fişi WhatsApp'tan paylaşma. `sat_` önekli değerler sayfalar arasında
 korunur (views.ortak.kalici_durumu_koru).
 """
@@ -38,6 +38,7 @@ from views.ortak import (
     banka_sec,
     bekleyen_bildirimi_goster,
     genis_dugme,
+    kaydet,
     kalici_temizle,
     kayit_dugmesi,
     kayit_sonucu_goster,
@@ -69,19 +70,45 @@ CIKIS_AD = {**HESAP_AD, **{kid: k.etiket for kid, k in KARTLAR.items()}}
 AYAR = ayarlar.oku(R)
 EKSI_STOK_IZNI = AYAR.eksi_stok_izni
 
-ISLEMLER = ["📄 Fatura", "📋 Teklif", "💵 Tahsilat", "📤 Ödeme", "📒 Devir"]
-# 2×2 düğme: üst satır Satış / Alış, altında Satış iade / Alış iade (kullanıcı isteği)
-FATURA_TURLERI = ["Satış", "Alış", "Satış iade", "Alış iade"]
-FATURA_SIMGE = {"Satış": "🛒", "Alış": "📥", "Satış iade": "↩️", "Alış iade": "↪️"}
+# Tek katman (kullanıcı isteği): günlük işlemler doğrudan görünür, seyrekler açılır menüde
+GUNLUK = ["🛒 Satış", "💵 Tahsilat", "📥 Alış", "📤 Ödeme"]
+DIGER = ["📋 Teklif", "↩️ Satış iade", "↪️ Alış iade", "📒 Devir"]
 
 st.title("➕ İşlem Gir")
-if st.session_state.get("islem_secim") not in (*ISLEMLER, None):
-    st.session_state["islem_secim"] = ISLEMLER[0]
-st.session_state.setdefault("islem_secim", ISLEMLER[0])
-secim = st.segmented_control("İşlem", ISLEMLER, key="islem_secim", label_visibility="collapsed")
-if secim is None:  # seçili olana tekrar basınca boşalmasın
-    secim = st.session_state.get("_son_islem", ISLEMLER[0])
-st.session_state["_son_islem"] = secim
+
+
+def islem_sec() -> str:
+    """Seçili işlem `islem_secim`dedir. Sayfaya yeni girilince Satış açılır; Ana Sayfa'daki
+    düğmeler `_git_islem` ile başka işlemi açabilir."""
+    g = st.session_state
+
+    def gunluk_secildi():       # seçili olana tekrar basınca boşalmasın
+        g["islem_secim"] = g.get("islem_ana") or g["islem_secim"]
+
+    def diger_secildi(islem: str):
+        g["islem_secim"] = islem
+
+    if "_git_islem" in g or "islem_ana" not in g:
+        g["islem_secim"] = g.pop("_git_islem", GUNLUK[0])
+    secili = g.get("islem_secim")
+    if secili not in (*GUNLUK, *DIGER):
+        secili = g["islem_secim"] = GUNLUK[0]
+    g["islem_ana"] = secili if secili in GUNLUK else None
+    with st.container(horizontal=True, key="islem_satiri", gap="small",
+                      vertical_alignment="center"):
+        st.segmented_control("İşlem", GUNLUK, key="islem_ana", label_visibility="collapsed",
+                             on_change=gunluk_secildi, width="content")
+        # Anahtar seçime bağlıdır: seçim yapılınca menü kapanır
+        with st.popover(secili if secili in DIGER else "Teklif, iade, devir",
+                        type="primary" if secili in DIGER else "secondary",
+                        key=f"islem_diger_{(*GUNLUK, *DIGER).index(secili)}"):
+            for n, islem in enumerate(DIGER):
+                st.button(islem, key=f"islem_diger_b{n}", width="stretch",
+                          on_click=diger_secildi, args=(islem,))
+    return secili
+
+
+secim = islem_sec()
 
 aktif_varyantlar = stok.varyant_listesi(R, sadece_aktif=True)
 cariler = cari.cari_listesi(R)
@@ -235,6 +262,22 @@ def tedarikci_borc_metni(bakiye: Decimal) -> tuple[str, str]:
     return ("alacağımız", tl(bakiye)) if bakiye > 0 else ("borcumuz", tl(-bakiye))
 
 
+@st.dialog("➕ Yeni cari")
+def yeni_cari_penceresi(etiket: str, secili_key: str, git_key: str) -> None:
+    """Cari listesi boşken faturadan çıkmadan kart açar; eklenen cari seçili gelir."""
+    ad = st.text_input(f"{etiket} adı *", key="yc_ad")
+    tel = st.text_input("Telefon", placeholder="0532 123 45 67", key="yc_tel")
+    st.caption("Adres ve notu sonra Cariler > Düzenle'den yazabilirsiniz.")
+
+    def ekle():
+        cid = cari.cari_ekle(R, K, tip="MUSTERI" if etiket == "Müşteri" else "TEDARIKCI",
+                             ad=ad, telefon=tel)
+        st.session_state[secili_key], st.session_state[git_key] = cid, True
+
+    if genis_dugme(f"✔ {etiket} ekle", key="yc_kaydet", type="primary"):
+        kaydet("cari_ekle", ekle, basari=f"{etiket} eklendi: {ad.strip()}")
+
+
 def cari_sec(etiket: str, cmap: dict, key: str, ad: str, urun_key: str,
              borc_satiri, bos_not: str) -> tuple[str | None, bool]:
     """Faturanın carisi: (cari_id, değiştiriliyor mu).
@@ -244,6 +287,12 @@ def cari_sec(etiket: str, cmap: dict, key: str, ad: str, urun_key: str,
     vazgeçilene kadar eski cari geçerlidir (kaydet pasif). "✕" cariyi kaldırır, sepet durur."""
     secili_key, degis_key, git_key = f"{key}_secili", f"{key}_degis", f"_git_{ad}"
     g = st.session_state
+    if not cmap:
+        with st.container(horizontal=True, vertical_alignment="center", key=f"cari_yok_{ad}"):
+            st.info(f"Henüz {etiket.lower()} yok. Önce {etiket.lower()} ekleyin.")
+            if st.button(f"➕ {etiket} ekle", key=f"cari_ekle_{ad}", type="primary"):
+                yeni_cari_penceresi(etiket, secili_key, git_key)
+        return None, False
 
     def secildi():
         if g.get(key):
@@ -307,58 +356,72 @@ def satis_ekrani() -> None:
     kayit_sonucu_goster("satis")
     mmap = {c.cari_id: c for c in musteriler}
 
-    # 1) Önce müşteri; seçilince karta dönüşür ve ekran ürün kutusuna kayar
-    if not mmap:
-        st.info("Önce Cariler ekranından müşteri ekleyin.")
-    musteri, degisiyor = cari_sec(
-        "Müşteri", mmap, "sat_musteri", "satis",
-        SAT_PAKET_SEC if paket_var_mi() else "sat_urun_sec",
-        lambda b: ":gray[Şu anki {}:] **:orange[{}]**".format(*musteri_borc_metni(b)),
-        "Satış için önce müşteriyi seçin; ardından ürünleri ekleyin.")
+    # Solda müşteri ve ürünler, sağda ödeme şekli, toplam ve kaydet (kullanıcı isteği). Sağ
+    # sütun kaydırınca yerinde durur; telefonda sütunlar alt alta gelir (CSS: views/ortak)
+    sol, sag = st.columns([3, 2], gap="medium")
+    sag = sag.container(key="satis_sag")
+    with sol:
+        # 1) Önce müşteri; seçilince karta dönüşür ve ekran ürün kutusuna kayar
+        musteri, degisiyor = cari_sec(
+            "Müşteri", mmap, "sat_musteri", "satis",
+            SAT_PAKET_SEC if paket_var_mi() else "sat_urun_sec",
+            lambda b: ":gray[Şu anki {}:] **:orange[{}]**".format(*musteri_borc_metni(b)),
+            "Satış için önce müşteriyi seçin; ardından ürünleri ekleyin.")
     if not musteri:
+        with sag, st.container(key="satis_bos"):
+            ozet_kutusu([], ("Toplam", tl(0)), "ozet_satis_bos")
+            genis_dugme("✔ Satışı kaydet", key="satis_bos_kaydet", disabled=True)
         return
     onceki = cari.bakiye(R, musteri)
     ne, tutar = musteri_borc_metni(onceki)
 
-    # 2) Paket ve ürün kartları, özet, not
-    paketler = paket_sepeti()
-    teklif_id = satis_teklifi()
-    satirlar = kart_sepeti(SAT_SEPET, "sat_", "satis_fiyat", stok_uyarisi=True, parcali="satis",
-                           hizmetli=True, bos_not=not paketler)
-    dolu = bool(satirlar or paketler)
-    if not dolu:
-        urun_boslugu()
-    parca_uyarisi(satirlar)
-    eksik_urunler(paketler, satirlar)
+    # 2) Paket ve ürün kartları
+    with sol:
+        teklif_id = satis_teklifi()
+        paketler = paket_sepeti()
+        satirlar = kart_sepeti(SAT_SEPET, "sat_", "satis_fiyat", stok_uyarisi=True,
+                               parcali="satis", hizmetli=True, bos_not=not paketler)
+        dolu = bool(satirlar or paketler)
+        if not dolu:
+            urun_boslugu()
+        parca_uyarisi(satirlar)
+        eksik_urunler(paketler, satirlar)
     toplam = (ara_toplam(satirlar) if satirlar else Decimal(0)) if dolu else None
     if toplam is not None:
         toplam += paket_toplami(paketler)
+
+    # 3) Ödeme şekli ve toplam
     odeme_sekli = None
+    with sag:
+        if dolu:
+            sekiller = schema.FIS_ODEME_SEKILLERI
+            st.session_state.setdefault("sat_odeme_sekli", None)
+            odeme_sekli = st.selectbox(
+                "Ödeme şekli *", list(sekiller), index=None, key="sat_odeme_sekli",
+                placeholder="Ödeme şeklini seçin…",
+                format_func=lambda k: sekiller.get(k, str(k)),
+                help="Fişte yazar. Kasaya ya da bankaya para girmez; satış müşterinin borcuna "
+                     "eklenir. Para gelince Tahsilat ekranından girin.")
+        if toplam is not None:
+            ne2, tutar2 = musteri_borc_metni(onceki + toplam)
+            ozet_kutusu([(f"Bu satış ({sayim_metni(satirlar, paketler)})", tl(toplam)),
+                         (f"Önceki {ne}", tutar)],
+                        (f"Satıştan sonra {ne2}", tutar2), "ozet_satis")
+
+    # 4) Daire, not, önizleme
     daire, teslim, daire_tamam = "", None, True
     if dolu:
-        sekiller = schema.FIS_ODEME_SEKILLERI
-        st.session_state.setdefault("sat_odeme_sekli", None)
-        odeme_sekli = st.selectbox(
-            "Ödeme şekli *", list(sekiller), index=None, key="sat_odeme_sekli",
-            placeholder="Ödeme şeklini seçin…", format_func=lambda k: sekiller.get(k, str(k)),
-            help="Fişte yazar. Kasaya ya da bankaya para girmez; satış müşterinin borcuna "
-                 "eklenir. Para gelince Tahsilat ekranından girin.")
-        daire, teslim, daire_tamam = daire_alani(bool(paketler))
-    if toplam is not None:
-        sonra = onceki + toplam
-        ne2, tutar2 = musteri_borc_metni(sonra)
-        ozet_kutusu([(f"Bu satış ({sayim_metni(satirlar, paketler)})", tl(toplam)),
-                     (f"Önceki {ne}", tutar)],
-                    (f"Satıştan sonra {ne2}", tutar2), "ozet_satis")
-    if dolu:
-        st.session_state.setdefault("sat_aciklama", "")
-        with st.expander("📝 Not ekle (isteğe bağlı)",
-                         expanded=bool(st.session_state.get("sat_aciklama"))):
-            st.text_input("Not", key="sat_aciklama", placeholder="ör. teslim cumartesi")
-        if toplam is not None:
-            fatura_onizleme(satirlar, mmap[musteri].ad, onceki, tip="SATIS", paketler=paketler,
-                            odeme_sekli=schema.FIS_ODEME_SEKILLERI.get(odeme_sekli, ""),
-                            daire=dokum.daire_bilgisi(daire, teslim), teslim=teslim)
+        with sol:
+            daire, teslim, daire_tamam = daire_alani(bool(paketler))
+            st.session_state.setdefault("sat_aciklama", "")
+            with st.expander("📝 Not ekle (isteğe bağlı)",
+                             expanded=bool(st.session_state.get("sat_aciklama"))):
+                st.text_input("Not", key="sat_aciklama", placeholder="ör. teslim cumartesi")
+            if toplam is not None:
+                fatura_onizleme(satirlar, mmap[musteri].ad, onceki, tip="SATIS",
+                                paketler=paketler,
+                                odeme_sekli=schema.FIS_ODEME_SEKILLERI.get(odeme_sekli, ""),
+                                daire=dokum.daire_bilgisi(daire, teslim), teslim=teslim)
 
     g = st.session_state
 
@@ -387,7 +450,7 @@ def satis_ekrani() -> None:
         st.session_state[SATIS_OZET] = {"cari": i["cari_id"], "islem": kimlik}
         return f"Satış kaydedilmiş: {kimlik} — {tl(i['toplam'])}"
 
-    with alt_cubuk("satis"):
+    with sag, alt_cubuk("satis"):
         c1, c2 = st.columns([1, 1], vertical_alignment="center")
         c1.markdown((f":gray[{sayim_metni(satirlar, paketler)}]  \n" if dolu else "")
                     + f"**{tl(toplam) if toplam is not None else '—'}**")
@@ -610,9 +673,6 @@ def alis_ekrani() -> None:
         fatura_ozeti_sayfasi(ozet["cari"], ozet["islem"], alis_mi=True)
         return
     kayit_sonucu_goster("alis")
-    if not tedarikciler:
-        st.info("Alış için önce Cariler ekranından bir tedarikçi ekleyin.")
-        return
     tmap = {c.cari_id: c for c in tedarikciler}
     v = surum("alis")
     tedarikci_id, degisiyor = cari_sec(
@@ -992,22 +1052,9 @@ def cari_devir_ekrani() -> None:
             temizle=lambda: surum_artir("devir"))
 
 
-def fatura_ekrani() -> None:
-    """Satış, alış ve iadeleri tek 'Fatura' başlığında: önce tür seçilir (yasal fatura
-    kesilmez). Düğmeler 2×2: Satış / Alış, altında Satış iade / Alış iade."""
-    st.session_state.setdefault("fatura_tur", FATURA_TURLERI[0])
-    tur = st.segmented_control("Fatura türü", FATURA_TURLERI, key="fatura_tur",
-                               format_func=lambda t: f"{FATURA_SIMGE.get(t, '')} {t}",
-                               label_visibility="collapsed", width="stretch")
-    if tur is None:  # seçili olana tekrar basınca boşalmasın
-        tur = st.session_state.get("_son_fatura_tur", FATURA_TURLERI[0])
-    st.session_state["_son_fatura_tur"] = tur
-    {"Satış": satis_ekrani, "Alış": alis_ekrani,
-     "Satış iade": lambda: iade_ekrani(True),
-     "Alış iade": lambda: iade_ekrani(False)}.get(tur, satis_ekrani)()
-
-
 {
-    "📄 Fatura": fatura_ekrani, "📋 Teklif": teklif_ekrani, "💵 Tahsilat": tahsilat_ekrani,
-    "📤 Ödeme": odeme_ekrani, "📒 Devir": devir_ekrani,
-}.get(secim, fatura_ekrani)()
+    "🛒 Satış": satis_ekrani, "💵 Tahsilat": tahsilat_ekrani,
+    "📥 Alış": alis_ekrani, "📤 Ödeme": odeme_ekrani, "📋 Teklif": teklif_ekrani,
+    "↩️ Satış iade": lambda: iade_ekrani(True), "↪️ Alış iade": lambda: iade_ekrani(False),
+    "📒 Devir": devir_ekrani,
+}[secim]()

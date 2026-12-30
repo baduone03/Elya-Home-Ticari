@@ -36,6 +36,15 @@ def _hatasiz(a):
     assert not a.error, [e.value for e in a.error]
 
 
+def _islem(a, ad):
+    """İşlem Gir'de işlem seçer: günlükler doğrudan, diğerleri açılır menüden."""
+    ana = a.segmented_control(key="islem_ana")
+    if ad in ana.options:
+        ana.set_value(ad).run()
+    else:
+        _dugme(a, ad).click().run()
+
+
 def _dugme(a, metin):
     return next(b for b in a.button if metin in b.label)
 
@@ -68,14 +77,97 @@ def _sepete_ekle(a, R, sira=0):
     return vid
 
 
-def test_ana_sayfa_logo_baslik_ve_kritik_stok(at):
-    """Ana sayfa yalnızca logo ve kritik stoktan oluşur."""
+def _html(a) -> str:
+    return " ".join(str(h.proto.body) for h in a.get("html"))
+
+
+def test_ana_sayfa_hizli_dugmeler_ve_kartlar_listeleri_acar(at):
     _hatasiz(at)
-    assert not [b for b in at.button if "Satış gir" in b.label or "Tahsil et" in b.label]
-    assert not at.expander and not at.metric
-    metin = " ".join(str(h.proto.body) for h in at.get("html"))
-    assert "app/static/logo.jpg" in metin and "<h1>" not in metin   # yalnızca logo
-    assert "Kritik stok" in metin and "🏠" not in metin
+    metin = _html(at)
+    assert "app/static/logo.jpg" not in metin                # büyük logo kalktı
+    for ad in ("Teslim edilecek daireler", "Ödemesi geciken müşteriler", "Kritik stok"):
+        assert ad in metin
+    at.button(key="hizli_tahsilat").click().run()
+    _hatasiz(at)
+    assert at.session_state["islem_secim"] == "💵 Tahsilat"
+    at.switch_page("views/ana_sayfa.py").run()
+    at.button(key="hizli_satis").click().run()
+    _hatasiz(at)
+    assert at.session_state["islem_secim"] == "🛒 Satış" and at.selectbox(key="sat_musteri")
+    # Kritik stok kartı → Stok listesi yalnızca kritikler; anahtar kapanınca tüm liste
+    R = at.session_state["repo"]
+    v = next(v for v in stok.varyant_listesi(R, sadece_aktif=True) if v.stok > 0 and not v.hizmet)
+    stok.urun_duzenle(R, "t@example.com", v.varyant_id, ad=v.urun_ad, renk=v.renk, ebat=v.ebat,
+                      alis_fiyat=v.alis_fiyat, satis_fiyat=v.satis_fiyat, kritik_seviye=999)
+    kritik = {x.urun_id for x in stok.kritik_varyantlar(R)}
+    at.switch_page("views/ana_sayfa.py").run()
+    at.button(key="ac_stok").click().run()
+    _hatasiz(at)
+
+    def tablo(kolon):
+        return next(d.value for d in at.dataframe if kolon in d.value.columns)
+    assert at.session_state["stok_sekme"] == "Liste" and len(tablo("Kritik seviye")) == len(kritik)
+    at.toggle(key="stok_kritik").set_value(False).run()
+    assert len(tablo("Kritik seviye")) > len(kritik)
+    # Geciken kartı → Cariler listesi yalnızca gecikenler; sayfadan çıkınca süzgeç kalkar
+    from services import taksit
+    geciken = taksit.geciken_musteriler(R)
+    at.switch_page("views/ana_sayfa.py").run()
+    at.button(key="ac_geciken").click().run()
+    _hatasiz(at)
+    assert list(tablo("Geciken")["Ad"]) == [m.ad for m in geciken]
+    at.switch_page("views/stok.py").run()
+    at.switch_page("views/cariler.py").run()
+    _hatasiz(at)
+    assert not [t for t in at.toggle if t.key == "cari_geciken"]
+    # Daire kartı → Raporlar > Daireler
+    at.switch_page("views/ana_sayfa.py").run()
+    at.button(key="ac_daire").click().run()
+    _hatasiz(at)
+    assert at.session_state["rapor_sekme"] == "Daireler"
+
+
+@pytest.fixture
+def bos_at(at, monkeypatch):
+    """İlk kurulum: hiç ürün ve cari yok."""
+    from core import repo as repo_mod
+    monkeypatch.delenv("DEMO_VERI")
+    monkeypatch.setattr(repo_mod, "_repo_onbellegi", None)
+    import streamlit as st
+    st.cache_resource.clear()
+    a = st_testing.AppTest.from_file(str(UYGULAMA), default_timeout=60).run()
+    assert not a.session_state["repo"].read(schema.URUNLER)
+    return a
+
+
+def test_ilk_kurulumda_urun_ekle_baglantisi(bos_at):
+    _hatasiz(bos_at)
+    assert "Henüz ürün eklenmedi" in _html(bos_at)
+    assert "Kritik seviyede ürün yok" not in _html(bos_at)
+    _dugme(bos_at, "Ürün ekle").click().run()
+    _hatasiz(bos_at)
+    assert bos_at.session_state["stok_sekme"] == "Yeni ürün"
+
+
+@pytest.mark.parametrize("islem, ad, tip, anahtar", [
+    ("🛒 Satış", "satis", "MUSTERI", "sat_musteri_secili"),
+    ("📥 Alış", "alis", "TEDARIKCI", "alis_tedarikci_0_secili")])
+def test_cari_listesi_bosken_faturadan_cari_eklenir(bos_at, islem, ad, tip, anahtar):
+    a = bos_at
+    a.switch_page("views/islem_gir.py").run()
+    _islem(a, islem)
+    assert any("Henüz" in i.value for i in a.info)
+    a.button(key=f"cari_ekle_{ad}").click().run()
+    a.button(key="yc_kaydet").click().run()                  # adsız kaydedilmez
+    assert a.error and not cari.cari_listesi(a.session_state["repo"])
+    a.button(key=f"cari_ekle_{ad}").click().run()
+    a.text_input(key="yc_ad").input("Yeni Örnek Cari").run()
+    a.button(key="yc_kaydet").click().run()
+    a.run()
+    _hatasiz(a)
+    c, = cari.cari_listesi(a.session_state["repo"])
+    assert (c.ad, c.tip) == ("Yeni Örnek Cari", tip)
+    assert a.session_state[anahtar] == c.cari_id             # eklenen cari seçili gelir
 
 
 def _musteri(R):
@@ -199,7 +291,7 @@ def test_baglanti_koparsa_durum_sorgusu_ve_cift_kayit_yok(at, monkeypatch):
 def test_devir_ekrani_taksitli_devir_kaydeder(at):
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
+    _islem(at, "📒 Devir")
     _hatasiz(at)
     m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
     onceki = cari.bakiye(R, m)
@@ -236,7 +328,7 @@ def test_form_icinde_hatali_tutar_kaydi_engeller(at):
     """Alış kartında hatalı fiyat kaydı engeller; düzeltince kaydedilir."""
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="fatura_tur").set_value("Alış").run()
+    _islem(at, "📥 Alış")
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
     at.selectbox(key="alis_tedarikci_0").set_value(t).run()
     vid = stok.varyant_listesi(R, sadece_aktif=True)[0].varyant_id
@@ -281,7 +373,7 @@ def test_tahsilat_cariye_aktar(at):
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
     mb, tb, kb = cari.bakiye(R, m), cari.bakiye(R, t), kasa_bakiye(R)
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    _islem(at, "💵 Tahsilat")
     at.selectbox(key="tah_musteri_0").set_value(m).run()
     at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
     assert any("Tahsilattan sonra" in h.body for h in at.get("html"))   # önizleme
@@ -312,7 +404,7 @@ def test_tahsilat_pos_komisyonu(at):
     m = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "MUSTERI" and not cari.sabit_mi(c.cari_id))
     mb, pos = cari.bakiye(R, m), kasa_bakiye(R).get("POS", 0)
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    _islem(at, "💵 Tahsilat")
     at.selectbox(key="tah_musteri_0").set_value(m).run()
     assert not [s for s in at.selectbox if s.label == "Uygulanacak taksit"]
     assert not [x for x in at.metric if x.label == "Açık taksit"]
@@ -362,7 +454,7 @@ def test_odemede_cariye_aktar(at):
     m = _musteri(R)
     tb, mb, kb = cari.bakiye(R, t), cari.bakiye(R, m), kasa_bakiye(R)
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("📤 Ödeme").run()
+    _islem(at, "📤 Ödeme")
     at.selectbox(key="odm_tedarikci_0").set_value(t).run()
     at.text_input(key=f"odm_tutar_{t}_0").input("300").run()
     at.radio(key="odm_hesap_0").set_value("CARI").run()
@@ -523,10 +615,10 @@ def test_fatura_satis_ve_alis_ayrimi(at):
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
     _hatasiz(at)
-    assert at.segmented_control(key="islem_secim").options[0] == "📄 Fatura"
-    assert not [o for o in at.segmented_control(key="islem_secim").options if "Alış" in o]
+    assert at.segmented_control(key="islem_ana").options == \
+        ["🛒 Satış", "💵 Tahsilat", "📥 Alış", "📤 Ödeme"]      # tek katman, günlük sıra
     assert at.selectbox(key="sat_musteri")                     # varsayılan: satış faturası
-    at.segmented_control(key="fatura_tur").set_value("Alış").run()
+    _islem(at, "📥 Alış")
     _hatasiz(at)
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
     v = stok.varyant_listesi(R, sadece_aktif=True)[0]
@@ -563,7 +655,7 @@ def test_stok_ve_banka_devri(at):
     v = stok.varyant_listesi(R, sadece_aktif=True)[0]
     kb = kasa_bakiye(R)
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
+    _islem(at, "📒 Devir")
     at.segmented_control(key="devir_tur").set_value("Stok").run()
     _hatasiz(at)
     _urun_sec(at, "sdv_k_", v.varyant_id)
@@ -636,7 +728,7 @@ def test_pos_tahsilatini_bankaya_aktar(at):
     m = _musteri(R)
     mb, pos = cari.bakiye(R, m), kasa_bakiye(R).get("POS", 0)
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    _islem(at, "💵 Tahsilat")
     at.selectbox(key="tah_musteri_0").set_value(m).run()
     at.text_input(key=f"tah_tutar_{m}_0").input("1000").run()
     at.radio(key="tah_hesap_0").set_value("POS").run()
@@ -667,7 +759,7 @@ def test_tahsilatta_banka_secilir(at):
     g = banka.banka_ekle(R, "test@example.com", ad="Garanti")
     m = _musteri(R)
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    _islem(at, "💵 Tahsilat")
     at.selectbox(key="tah_musteri_0").set_value(m).run()
     at.text_input(key=f"tah_tutar_{m}_0").input("250").run()
     at.radio(key="tah_hesap_0").set_value("BANKA").run()
@@ -696,7 +788,7 @@ def test_tahsilatta_pos_adi(at):
     R = at.session_state["repo"]
     m = _musteri(R)
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    _islem(at, "💵 Tahsilat")
     at.selectbox(key="tah_musteri_0").set_value(m).run()
     r = at.radio(key="tah_hesap_0")
     assert "Kredi kartı (POS)" in r.options and "POS" not in r.options
@@ -745,7 +837,7 @@ def test_kasa_ve_banka_arasi_aktarim(at):
     assert at.selectbox(key="banka_acilis_hesap_0").options == ["Ziraat", "Garanti"]
 
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
+    _islem(at, "📒 Devir")
     at.segmented_control(key="devir_tur").set_value("Kasa / Banka").run()
     assert at.radio(key="kdv_hesap_0").options == ["Kasa", "Banka"]
     at.radio(key="kdv_hesap_0").set_value("BANKA").run()
@@ -813,7 +905,7 @@ def test_banka_hesap_ekstresi_carinin_ekstresini_acar(at):
 
 def test_devirde_yil_sonu_devir_bakiyesi(at):
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("📒 Devir").run()
+    _islem(at, "📒 Devir")
     at.segmented_control(key="devir_tur").set_value("Yıl sonu").run()
     _hatasiz(at)
     assert any("Yıl sonu devir bakiyesi" in s.value for s in at.subheader)
@@ -848,7 +940,7 @@ def test_gider_islem_girde_yok_kasada_bankadan_da_girilir(at):
     at.session_state["islem_secim"] = "🧾 Gider"   # eski oturumdan kalan seçim hata vermez
     at.switch_page("views/islem_gir.py").run()
     _hatasiz(at)
-    assert not any("Gider" in o for o in at.segmented_control(key="islem_secim").options)
+    assert not any("Gider" in o for o in at.segmented_control(key="islem_ana").options)
     b1 = banka.banka_ekle(R, "t@example.com", ad="Örnekbank")
     banka.banka_ekle(R, "t@example.com", ad="İkincibank")
     at.switch_page("views/kasa.py").run()
@@ -912,7 +1004,7 @@ def test_odemede_sirket_kredi_karti(at):
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
     tb, nakit = cari.bakiye(R, t), kasa_bakiye(R)
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("📤 Ödeme").run()
+    _islem(at, "📤 Ödeme")
     at.selectbox(key="odm_tedarikci_0").set_value(t).run()
     at.text_input(key=f"odm_tutar_{t}_0").input("1200").run()
     r = at.radio(key="odm_hesap_0")
@@ -939,7 +1031,7 @@ def test_kart_limit_asimi_kaydi_engellemez(at):
     kk = kart_srv.kart_ekle(R, "test@example.com", ad="Örnek Kart", limit=300000)
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("📤 Ödeme").run()
+    _islem(at, "📤 Ödeme")
     at.selectbox(key="odm_tedarikci_0").set_value(t).run()
     at.text_input(key=f"odm_tutar_{t}_0").input("400000").run()
     at.radio(key="odm_hesap_0").set_value("__KART__").run()
@@ -967,14 +1059,11 @@ def test_stok_ekstre_sekmesi(at):
 
 
 def test_fatura_iade_dugmeleri_ve_kayit(at):
-    """Fatura seçicisinde 2×2: Satış / Alış, altında Satış iade / Alış iade."""
+    """İadeler açılır menüdedir (Teklif, iade, devir)."""
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
-    sc = at.segmented_control(key="fatura_tur")
-    assert [o.split(" ", 1)[1] for o in sc.options] == \
-        ["Satış", "Alış", "Satış iade", "Alış iade"]
     # Satış iadesi: müşteri → ürün kartı → kaydet; stok +, borç −
-    sc.set_value("Satış iade").run()
+    _islem(at, "↩️ Satış iade")
     _hatasiz(at)
     m = _musteri(R)
     key = next(x.key for x in at.selectbox if x.key.startswith("siade_cari_"))
@@ -998,7 +1087,7 @@ def test_fatura_iade_dugmeleri_ve_kayit(at):
     assert cari.bakiye(R, m) == onceki - v.satis_fiyat
     assert at.session_state["sepet_siade"] == []
     # Alış iadesi: tedarikçi → ürün (alış fiyatıyla) → kaydet; stok −
-    at.segmented_control(key="fatura_tur").set_value("Alış iade").run()
+    _islem(at, "↪️ Alış iade")
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
     key = next(x.key for x in at.selectbox if x.key.startswith("aiade_cari_"))
     at.selectbox(key=key).set_value(t).run()
@@ -1141,7 +1230,7 @@ def test_faturada_cari_carpiyla_kaldirilir_sepet_durur(at, tur, ad, key, onek, t
     R = at.session_state["repo"]
     at.switch_page("views/islem_gir.py").run()
     if tur == "ALIS":
-        at.segmented_control(key="fatura_tur").set_value("Alış").run()
+        _islem(at, "📥 Alış")
     c = [str(x["cari_id"]) for x in R.read(schema.CARILER) if x["tip"] == tip]
     at.selectbox(key=key).set_value(c[0]).run()
     vid = next(v.varyant_id for v in stok.varyant_listesi(R, sadece_aktif=True) if v.stok >= 2)
@@ -1152,7 +1241,7 @@ def test_faturada_cari_carpiyla_kaldirilir_sepet_durur(at, tur, ad, key, onek, t
     _hatasiz(at)
     assert at.selectbox(key=key).value is None
     assert any("1 ürün duruyor" in x.value for x in at.caption)
-    assert not [b for b in at.button if "kaydet" in b.label]        # carisiz kaydedilmez
+    assert not [b for b in at.button if "kaydet" in b.label and not b.disabled]        # carisiz kaydedilmez
     at.selectbox(key=key).set_value(c[-1]).run()
     _hatasiz(at)
     assert at.session_state[f"{key}_secili"] == c[-1]
@@ -1525,7 +1614,7 @@ def test_giderde_tarih_ve_kasa_uyarisi(at):
     assert i["tip"] == "GIDER" and str(i["tarih"])[:10] == dun.isoformat()
     # Ödeme ekranında da uyarır
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("📤 Ödeme").run()
+    _islem(at, "📤 Ödeme")
     t = next(c.cari_id for c in cari.cari_listesi(R) if c.tip == "TEDARIKCI")
     at.selectbox(key="odm_tedarikci_0").set_value(t).run()
     next(x for x in at.text_input if (x.key or "").startswith("odm_tutar")).input("100").run()
@@ -1553,7 +1642,7 @@ def test_ayarlarda_pos_taksit_sayisi_artar_azalir(at):
     # Tahsilat'taki çekim şekillerinde de görünür
     banka.banka_ekle(R, "t@example.com", ad="Örnekbank")
     at.switch_page("views/islem_gir.py").run()
-    at.segmented_control(key="islem_secim").set_value("💵 Tahsilat").run()
+    _islem(at, "💵 Tahsilat")
     at.selectbox(key="tah_musteri_0").set_value(_musteri(R)).run()
     next(r for r in at.radio if (r.key or "").startswith("tah_")).set_value("POS").run()
     assert any("12 taksit" in x for x in at.segmented_control(key="tah_pos_taksit_0").options)

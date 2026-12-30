@@ -179,6 +179,15 @@ class GecikenMusteri:
     taksit: TaksitSatiri
 
 
+def musteri_hatirlatma_linki(m: GecikenMusteri, sablon: str) -> str | None:
+    """Geciken müşteriye hazır mesajlı WhatsApp linki; telefon yoksa None."""
+    try:
+        mesaj = hatirlatma_mesaji(m.taksit, sablon, m.kalan)
+    except ValueError:      # Ayarlar'daki şablon bozuksa boş mesajla aç
+        mesaj = ""
+    return whatsapp_linki(m.telefon, mesaj)
+
+
 def geciken_musteriler(repo: Repo, bugun: date | None = None) -> list[GecikenMusteri]:
     """Ödeme günü geçmiş müşteriler, en çok geciken önce.
 

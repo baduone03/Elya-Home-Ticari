@@ -27,6 +27,8 @@ URUN_PARCALARI = "urun_parcalari"
 PAKETLER = "paketler"
 PAKET_KALEMLERI = "paket_kalemleri"
 SATIS_PAKETLERI = "satis_paketleri"
+TEKLIFLER = "teklifler"
+TEKLIF_KALEMLERI = "teklif_kalemleri"
 LOG = "log"
 
 SEKMELER: dict[str, list[str]] = {
@@ -100,6 +102,14 @@ SEKMELER: dict[str, list[str]] = {
     PAKET_KALEMLERI: ["kalem_id", "paket_id", "sira", "urun_id", "adet", "aktif"],
     # Bir satışta verilen paket: ad ve fiyat o günkü haliyle durur (fişte bu yazar)
     SATIS_PAKETLERI: ["satis_paket_id", "islem_id", "paket_id", "ad", "adet", "fiyat"],
+    # Fiyat teklifi: stok/kasa/cari etkisi YOK. durum BEKLIYOR / KAPALI; islem_id: teklifin
+    # döndüğü satış. musteri_id boşsa müşteri henüz kayıtlı değildir (ad ve telefon teklifte).
+    TEKLIFLER: ["teklif_id", "tarih", "musteri_id", "musteri_ad", "telefon", "daire",
+                "teslim_tarihi", "gecerlilik", "nakliye", "montaj", "notlar", "paket_id",
+                "paket_ad", "paket_fiyat", "toplam", "durum", "islem_id", "kullanici"],
+    # adet 0: paketten çıkarılan ürün. fark: paket fiyatına eklenen (+) / düşülen (−) tutar
+    TEKLIF_KALEMLERI: ["kalem_id", "teklif_id", "sira", "urun_id", "varyant_id", "ad", "adet",
+                       "fark", "fark_adi"],
     LOG: ["zaman", "kullanici", "eylem", "kayit_id", "detay"],
 }
 
@@ -114,7 +124,7 @@ SAYISAL_KOLONLAR: set[str] = {
     "ara_toplam", "indirim", "toplam", "pesinat", "iptal",
     "adet", "birim_fiyat", "birim_maliyet", "miktar", "tutar",
     "borc", "alacak", "sira", "odenen", "montaj",
-    "limit", "kesim_gunu", "son_odeme_gunu", "fiyat",
+    "limit", "kesim_gunu", "son_odeme_gunu", "fiyat", "paket_fiyat", "fark",
 }
 
 # Sabit değer kümeleri

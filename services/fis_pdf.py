@@ -513,3 +513,138 @@ def ekstre_pdf_adi(e: HesapHareketleri) -> str:
     guvenli = "-".join("".join(ch if ch.isascii() and ch.isalnum() else " " for ch in ad).split())
     return f"ekstre-{guvenli[:40].strip('-') or 'cari'}-{bugun().isoformat()}.pdf"
 
+
+
+# ---------------------------------------------------------------------------
+# Teklif
+# ---------------------------------------------------------------------------
+def teklif_pdf(t) -> bytes:
+    """Tek sayfalık A4 teklif (services/teklif.py `Teklif`): müşteri, paketin içindekiler,
+    nakliye / montaj kapsamı, tahmini teslim, fiyat farkları, toplam ve onay alanı.
+    Uzun içerikte yazı küçülerek tek sayfada tutulur. Maliyet ve telefon YAZILMAZ."""
+    for olcek in (1.0, 0.88, 0.76):
+        pdf = _teklif_ciz(t, olcek)
+        if pdf.page_no() == 1:
+            break
+    return bytes(pdf.output())
+
+
+def _teklif_ciz(t, olcek: float):
+    pdf = _yeni_pdf((210, 297))
+    pdf.set_margins(15, 14, 15)
+    pdf.set_title(f"Teklif {t.no} - {t.musteri_ad}")
+    pdf.set_creator(FIRMA)
+    pdf.add_page()
+    gen = pdf.w - pdf.l_margin - pdf.r_margin
+    gri, cizgi = (110, 110, 110), (221, 213, 197)
+
+    def yazi(punto: float, kalin: str = "", renk=(0, 0, 0)) -> None:
+        pdf.set_font("DejaVu", kalin, punto * olcek)
+        pdf.set_text_color(*renk)
+
+    def h(mm: float) -> float:
+        return mm * olcek
+
+    def satir(sol: str, sag: str, *, punto=10.0, yuk=7.0, kalin="", renk=(0, 0, 0)) -> None:
+        """İki uçlu satır; uzun sol metin alt satıra iner, tutar ilk satırda kalır."""
+        yazi(punto, kalin, renk)
+        if pdf.will_page_break(h(yuk) * 2):
+            pdf.add_page()
+        y = pdf.get_y()
+        pdf.set_xy(pdf.l_margin + gen * 0.7, y)
+        pdf.cell(gen * 0.3, h(yuk), sag, align="R")
+        pdf.set_xy(pdf.l_margin, y)
+        pdf.multi_cell(gen * 0.7, h(yuk), sol, align="L", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_draw_color(*cizgi)
+        pdf.set_line_width(0.2)
+        pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + gen, pdf.get_y())
+
+    def baslik(metin_: str) -> None:
+        pdf.ln(h(5))
+        yazi(10.5, "B", _VURGU)
+        pdf.cell(gen, h(7), metin_, new_x="LMARGIN", new_y="NEXT")
+
+    _belge_basligi(pdf, "FİYAT TEKLİFİ", logo=20, punto=21, baslik_punto=14)
+    pdf.ln(h(2))
+    ust = pdf.get_y()
+    yazi(8, renk=gri)
+    pdf.cell(gen * 0.62, h(4.5), "Sayın", new_x="LMARGIN", new_y="NEXT")
+    yazi(13, "B")
+    pdf.multi_cell(gen * 0.62, h(7), t.musteri_ad, align="L", new_x="LMARGIN", new_y="NEXT")
+    if t.daire:
+        yazi(10)
+        pdf.multi_cell(gen * 0.62, h(5.5), t.daire, align="L", new_x="LMARGIN", new_y="NEXT")
+    alt = pdf.get_y()
+    pdf.set_y(ust)
+    for etiket, deger in (("Teklif no", t.no), ("Tarih", gosterim(t.tarih)),
+                          ("Geçerlilik", f"{gosterim(t.gecerlilik)} tarihine kadar")):
+        pdf.set_x(pdf.l_margin + gen * 0.62)
+        yazi(9)
+        pdf.cell(gen * 0.38, h(5.5), f"{etiket}: {deger}", align="R",
+                 new_x="LMARGIN", new_y="NEXT")
+    pdf.set_y(max(alt, pdf.get_y()) + h(4))
+
+    # Paketin adı ve içindekiler (iki sütun, fiyatsız)
+    pdf.set_fill_color(*_VURGU_ACIK)
+    yazi(12, "B", _VURGU)
+    pdf.multi_cell(gen, h(10), f"  {t.paket_ad}", fill=True, align="L",
+                   new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(h(2.5))
+    yazi(9.5, renk=(50, 50, 50))
+    icerik, yari = t.icerik, (len(t.icerik) + 1) // 2
+    for ikili in zip_longest(icerik[:yari], icerik[yari:], fillvalue=""):
+        yazilar = [f"• {x}" if x else "" for x in ikili]
+        yuk = h(5.4) * max(len(pdf.multi_cell(gen / 2 - 4, h(5.4), x, dry_run=True, output="LINES"))
+                           for x in yazilar)
+        if pdf.will_page_break(yuk):
+            pdf.add_page()
+        y = pdf.get_y()
+        for n, x in enumerate(yazilar):
+            pdf.set_xy(pdf.l_margin + n * gen / 2 + 2, y)
+            pdf.multi_cell(gen / 2 - 4, h(5.4), x, align="L")
+        pdf.set_xy(pdf.l_margin, y + yuk)
+
+    baslik("Kapsam ve teslim")
+    for etiket, deger in (*t.kapsam, ("Tahmini teslim tarihi",
+                                      gosterim(t.teslim_tarihi) or "Birlikte belirlenecek")):
+        satir(etiket, deger)
+    if t.notlar:
+        pdf.ln(h(1.5))
+        yazi(9, renk=(70, 70, 70))
+        pdf.multi_cell(gen, h(5), f"Not: {t.notlar}", align="L", new_x="LMARGIN", new_y="NEXT")
+
+    baslik("Fiyat")
+    if t.farklar:
+        satir(f"{t.paket_ad} paket fiyatı", tl(t.paket_fiyat))
+        for ad, tutar_ in t.farklar:
+            satir(ad, f"{'+' if tutar_ > 0 else '−'}{tl(abs(tutar_))}")
+    pdf.ln(h(2.5))
+    pdf.set_fill_color(*_KOYU)
+    yazi(14, "B", (255, 255, 255))
+    pdf.cell(gen * 0.5, h(12), "  Toplam fiyat", fill=True)
+    pdf.cell(gen * 0.5, h(12), f"{tl(t.toplam)}  ", align="R", fill=True,
+             new_x="LMARGIN", new_y="NEXT")
+
+    pdf.ln(h(5))
+    yazi(8.5, renk=(70, 70, 70))
+    pdf.multi_cell(gen, h(4.6), f"Bu teklif {gosterim(t.gecerlilik)} tarihine kadar geçerlidir. "
+                   "Teslim tarihi tahminidir, onayınızdan sonra kesinleşir. "
+                   f"{FIRMA}'u tercih ettiğiniz için teşekkür ederiz.", align="L",
+                   new_x="LMARGIN", new_y="NEXT")
+    if pdf.will_page_break(h(26)):
+        pdf.add_page()
+    pdf.ln(h(7))
+    yazi(9, "B", _VURGU)
+    pdf.cell(gen / 2, h(5), "Müşteri onayı")
+    pdf.cell(gen / 2, h(5), FIRMA, align="R", new_x="LMARGIN", new_y="NEXT")
+    yazi(8, renk=gri)
+    pdf.cell(gen / 2, h(5), "Ad soyad / tarih / imza")
+    pdf.cell(gen / 2, h(5), "Kaşe / imza", align="R", new_x="LMARGIN", new_y="NEXT")
+    return pdf
+
+
+def teklif_pdf_adi(t) -> str:
+    """ASCII dosya adı (teklif-T-0001-Ad-Soyad.pdf)."""
+    ad = t.musteri_ad.translate(_ASCII)
+    guvenli = "-".join("".join(ch if ch.isascii() and ch.isalnum() else " " for ch in ad).split())
+    return f"teklif-{t.no}-{guvenli[:40].strip('-') or 'musteri'}.pdf"

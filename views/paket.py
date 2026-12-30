@@ -27,6 +27,26 @@ def _kalem(no: int, ad: str, adet: int, varyantlar: list) -> dict:
             "varyant_id": idler[0] if len(idler) == 1 else None}
 
 
+def paket_durumu(pk: paket.Paket, fiyat: Decimal,
+                 kalemler: list[tuple[str, str, int, str]]) -> dict:
+    """Tekliften aktarılan paketin satış kartı. kalemler: (urun_id, varyant_id, adet, ad);
+    rengi teklifte seçilmemiş ürünün rengi kartta sorulur."""
+    renkler: dict[str, list] = {}
+    for v in stok.varyant_listesi(repo(), sadece_aktif=True):
+        renkler.setdefault(v.urun_id, []).append(v)
+    kart, eksik = [], []
+    for no, (uid, vid, adet, ad) in enumerate(kalemler):
+        if uid not in renkler:
+            eksik.append(ad)
+            continue
+        k = _kalem(no, renkler[uid][0].urun_ad, adet, renkler[uid])
+        if vid in k["secenekler"]:
+            k["varyant_id"] = vid
+        kart.append(k)
+    return {"paket_id": pk.paket_id, "ad": pk.ad, "adet": 1, "fiyat": str(fiyat),
+            "kalemler": kart, "eksik": eksik}
+
+
 def _pakete_ekle() -> None:
     """Paket kutusundan seçim: kart açılır; aynı paket yeniden seçilirse adedi artar."""
     g = st.session_state

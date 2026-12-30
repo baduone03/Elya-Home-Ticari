@@ -7,6 +7,7 @@ korunur (views.ortak.kalici_durumu_koru).
 """
 from datetime import timedelta
 from decimal import Decimal
+from html import escape
 
 import pandas as pd
 import streamlit as st
@@ -31,13 +32,14 @@ from services import banka as banka_srv
 from services import kart as kart_srv
 from services import odeme as odeme_srv
 from services.ortak import IsKuraliHatasi, islem_durumu, satirlari_coz
-from utils.para import tl
+from utils.para import tl, tl_metin
 from utils.tarih import bugun, gosterim, gunlu, sonraki_is_gunu
 from views.ortak import (
     banka_degeri,
     banka_sec,
     bekleyen_bildirimi_goster,
     genis_dugme,
+    islem_hazirla,
     kaydet,
     kalici_temizle,
     kayit_dugmesi,
@@ -52,9 +54,9 @@ from views.ortak import (
 )
 from views.daire import daire_alani
 from views.paket import (
-    SAT_PAKET_SEC, eksik_urunler, paket_hazir, paket_sepeti, paket_toplami, paket_var_mi,
+    SAT_PAKET_SEC, SAT_PAKETLER, eksik_urunler, paket_hazir, paket_sepeti, paket_toplami, paket_var_mi,
 )
-from views.teklif import satis_teklifi, teklif_ekrani
+from views.teklif import SAT_TEKLIF, satis_teklifi, teklif_ekrani
 from views.sepet import kart_sepeti, kisa_ad, parca_eksik, parca_uyarisi, sepetten_cikar
 
 bekleyen_bildirimi_goster()
@@ -109,6 +111,8 @@ def islem_sec() -> str:
 
 
 secim = islem_sec()
+# Başka ekrandan "Yeni satış / Tahsilat al" ile gelen müşteri; ilgili ekran seçili açar
+GELEN_CARI = st.session_state.pop("_git_cari", "")
 
 aktif_varyantlar = stok.varyant_listesi(R, sadece_aktif=True)
 cariler = cari.cari_listesi(R)
@@ -355,6 +359,16 @@ def satis_ekrani() -> None:
         return
     kayit_sonucu_goster("satis")
     mmap = {c.cari_id: c for c in musteriler}
+    if GELEN_CARI in mmap:
+        g = st.session_state
+        degisti = g.get("sat_musteri_secili") != GELEN_CARI
+        if degisti:
+            g.pop(SAT_TEKLIF, None)     # yarım kalan teklif başka müşterinin satışına bağlanmasın
+        if degisti and (g.get(SAT_SEPET) or g.get(SAT_PAKETLER)):
+            st.info(f"Yarım kalan satıştaki ürünler sepette duruyor; müşteri artık "
+                    f"{mmap[GELEN_CARI].ad}. İstemediğiniz ürünü ✕ ile çıkarın.")
+        g.update(sat_musteri=None, sat_musteri_secili=GELEN_CARI, sat_musteri_degis=False,
+                 _git_satis=True)
 
     # Solda müşteri ve ürünler, sağda ödeme şekli, toplam ve kaydet (kullanıcı isteği). Sağ
     # sütun kaydırınca yerinde durur; telefonda sütunlar alt alta gelir (CSS: views/ortak)
@@ -517,19 +531,49 @@ def fatura_ozeti_sayfasi(cari_id: str, islem_id: str, *, alis_mi: bool = False) 
 
     pdf_paylas(fis_pdf.fis_pdf(d, i), fis_pdf.fis_pdf_adi(d, i), f"{onek}_pdf",
                telefon=d.telefon)
-    genis_dugme(**yeni)
+    if alis_mi or not veresiye:
+        genis_dugme(**yeni)
+        return
+    st.markdown("**Sırada ne var?**")       # müşteri o anda ödediyse menüye dönülmesin
+    c1, c2 = st.columns(2)
+    with c1:
+        genis_dugme("💵 Tahsilat al", key="satbtn_tahsilat", on_click=islem_hazirla,
+                    args=("💵 Tahsilat", cari_id))
+    with c2:
+        genis_dugme(**yeni)
 
 
 # ---------------------------------------------------------------------------
 # TAHSİLAT
 # ---------------------------------------------------------------------------
+TAHSILAT_SON = "tahsilat_son"   # son tahsilat {"cari", "tutar"}: alınan ve kalan gösterilir
+
+
+def tahsilat_sonrasi(cari_id: str, tutar: Decimal) -> None:
+    """Kayıttan sonra alınan tutar, müşterinin kalan borcu ve yeni satışa geçiş."""
+    c = next((c for c in musteriler if c.cari_id == cari_id), None)
+    if c is None:
+        return
+    b = cari.bakiye(R, cari_id)
+    ozet_kutusu([("Müşteri", escape(c.ad)), ("Alınan tutar", tl(tutar))],
+                ("Kalan borcu" if b >= 0 else "Bizden alacağı", tl(abs(b))), "ozet_tahsilat")
+    genis_dugme("🛒 Yeni satış", key="tahbtn_yeni_satis", type="primary",
+                on_click=islem_hazirla, args=("🛒 Satış",))
+
+
 def tahsilat_ekrani() -> None:
+    g = st.session_state
     kayit_sonucu_goster("tahsilat")
+    kaydedildi = bool(g.get("_kayit_sonuc_tahsilat"))
     tmmap = {c.cari_id: c for c in musteriler}
     if not tmmap:
         st.info("Kayıtlı müşteri yok.")
         return
     v = surum("tahsilat")
+    if GELEN_CARI in tmmap:
+        g[f"tah_musteri_{v}"] = GELEN_CARI
+    if kaydedildi and TAHSILAT_SON in g and not g.get(f"tah_musteri_{v}"):
+        tahsilat_sonrasi(g[TAHSILAT_SON]["cari"], g[TAHSILAT_SON]["tutar"])
     tcid = st.selectbox("Müşteri *", list(tmmap), index=None, key=f"tah_musteri_{v}",
                         placeholder="Müşteri seçin…", format_func=lambda i: tmmap[i].etiket)
     if not tcid:
@@ -539,7 +583,19 @@ def tahsilat_ekrani() -> None:
     metrik(st, "Cari bakiye", tl(abs(b)),
            "Bize borçlu" if b > 0 else ("Biz borçluyuz" if b < 0 else None))
 
-    t_tutar = tutar_girisi("Tutar *", key=f"tah_tutar_{tcid}_{v}")
+    if b > 0:       # taksit listesi gösterilmez; yalnızca paranın hangi borca gittiği
+        geciken = next((m.kalan for m in taksit.geciken_musteriler(R) if m.cari_id == tcid), 0)
+        st.caption((f"Bunun **{tl(geciken)}** kadarının ödeme günü geçti. " if geciken else "")
+                   + "Ödeme önce en eski borçtan düşülür.")
+    # Tutar boş gelir (yanlışlıkla borcun tamamı kaydedilmesin); düğme istenirse doldurur
+    tutar_key = f"tah_tutar_{tcid}_{v}"
+    c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+    if b > 0:
+        with c2:
+            genis_dugme(f"Toplam borcu yaz ({tl(b)})", key="tah_tamami",
+                        on_click=lambda: g.__setitem__(tutar_key, tl_metin(b)))
+    with c1:
+        t_tutar = tutar_girisi("Tutar *", key=tutar_key)
     if t_tutar > 0 and t_tutar > max(b, 0):
         fazla = t_tutar - max(b, 0)
         st.info(f"Tutar müşterinin borcundan {tl(fazla)} fazla; fark müşterinin hesabında "
@@ -661,7 +717,8 @@ def tahsilat_ekrani() -> None:
                               + (f" Para {gunlu(s.banka_gunu)} günü bankaya geçer."
                                  if s.banka_gunu else "")
                               ),
-            temizle=lambda: surum_artir("tahsilat"))
+            temizle=lambda: (surum_artir("tahsilat"), 
+                             g.__setitem__(TAHSILAT_SON, {"cari": tcid, "tutar": t_tutar})))
 
 
 # ---------------------------------------------------------------------------

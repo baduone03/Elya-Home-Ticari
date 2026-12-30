@@ -10,7 +10,7 @@ import streamlit as st
 from services import ayarlar, gider, kasa
 from utils.para import tl
 from utils.tarih import bugun, gosterim, simdi
-from views.daire import daire_sec
+from views.daire import daire_sec, daire_uyarisi
 from views.ortak import banka_degeri, banka_sec, kayit_dugmesi, kayit_sonucu_goster, tutar_girisi
 
 HESAP_AD = {"NAKIT": "Kasa", "BANKA": "Banka"}
@@ -20,9 +20,15 @@ def gider_girisi(R, K, bas, bit) -> None:
     """bas, bit: altta listelenen tarih aralığı (dışında kalan gider için bilgi verilir)."""
     kayit_sonucu_goster("gider")
     v = st.session_state.get("_surum_gider", 0)
+    kategoriler = ayarlar.oku(R).gider_kategorileri
+    if gelen := st.session_state.pop("_git_gider_daire", ""):   # Raporlar > Daireler'den
+        st.session_state[f"gid_daire_{v}"] = gelen
+        if "Nakliye" in kategoriler:        # daireye kira değil çoğunlukla nakliye yazılır
+            st.session_state[f"gid_kat_{v}"] = "Nakliye"
     with st.container(border=True, key="gider_girisi"):
         st.markdown("#### ➕ Gider gir")
-        kategori = st.selectbox("Kategori *", ayarlar.oku(R).gider_kategorileri, key=f"gid_kat_{v}",
+        daire_uyarisi(st.session_state.get(f"gid_daire_{v}"))
+        kategori = st.selectbox("Kategori *", kategoriler, key=f"gid_kat_{v}",
                                 help="Kategoriler Ayarlar ekranından düzenlenir.")
         g = bugun()
         # Anahtarda bugün var: gece açık kalan ekranda dünün tarihi seçili kalmasın

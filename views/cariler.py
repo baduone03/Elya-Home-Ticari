@@ -1,15 +1,17 @@
+from html import escape
+
 import pandas as pd
 import streamlit as st
 
-from services import ayarlar, cari, cari_virman, dokum, fis_pdf, taksit
+from services import ayarlar, cari, cari_virman, dokum, fis_pdf, taksit, teslimat
 from services.ortak import IsKuraliHatasi
 from utils import telefon
 from utils.para import tl
-from utils.tarih import gosterim
+from utils.tarih import bugun, gosterim
 from views.ortak import (
     fis_goster,
     bekleyen_bildirimi_goster, kaydet, kayit_dugmesi, kayit_sonucu_goster, kullanici, metrik,
-    islem_kutusu, pdf_paylas, repo, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim, tutar_girisi,
+    islem_ac, islem_kutusu, pdf_paylas, repo, secimi_temizle, secimli_tablo, silinebilir_tablo, takvim, tutar_girisi,
 )
 
 bekleyen_bildirimi_goster()
@@ -108,6 +110,12 @@ with tab_liste:
         if lsec:
             sc = gosterilen[lsec[0]]
             with islem_kutusu(liste_adi, f"**{sc.ad}** seçildi"):
+                if sc.tip == "MUSTERI" and not cari.sabit_mi(sc.cari_id):
+                    s1, s2 = st.columns(2)
+                    if s1.button("🛒 Yeni satış", key="cari_kutu_satis", width="stretch"):
+                        islem_ac("🛒 Satış", sc.cari_id)
+                    if s2.button("💵 Tahsilat al", key="cari_kutu_tahsilat", width="stretch"):
+                        islem_ac("💵 Tahsilat", sc.cari_id)
                 d1, d2 = st.columns(2)
                 d1.button("📄 Hesap ekstresi", key="cari_kutu_ekstre", width="stretch",
                           on_click=sekmeye_git, args=(SEKMELER[3], "ekstre_cari", sc.cari_id))
@@ -124,6 +132,16 @@ with tab_liste:
                     if st.button("🗑 Cariyi sil", type="primary", key="cari_kutu_sil",
                                  width="stretch"):
                         cari_sil_penceresi(sc)
+            acik = [(t, k) for t, k in teslimat.acik_daireler(R) if t.cari_id == sc.cari_id]
+            if acik:
+                st.markdown("#### 🏠 Bekleyen teslimler")
+                for t, kalemler in acik:
+                    gun = (" · ".join(x for x in (gosterim(t.planlanan_tarih), t.kalan_gun(bugun()))
+                                      if x) if t.bekliyor
+                           else f"Teslim edildi ({gosterim(t.teslim_tarihi)}), eksiği var")
+                    neden = "; ".join(m for _, m in teslimat.acik_nedenleri(kalemler))
+                    st.html(f"<b>{escape(t.adres)}</b> — {gun}"
+                            + (f"<br><small>{escape(neden)}</small>" if neden else ""))
             ad_ = "satışlar" if sc.tip == "MUSTERI" else "alışlar"
             st.markdown(f"#### 🛒 {sc.ad} · geçmiş alışverişler")
             try:

@@ -10,7 +10,7 @@ import streamlit as st
 from services import ayarlar, gider, kasa
 from utils.para import tl
 from utils.tarih import bugun, gosterim, simdi
-from views.daire import daire_sec
+from views.daire import daire_sec, daire_uyarisi
 from views.ortak import banka_degeri, banka_sec, kayit_dugmesi, kayit_sonucu_goster, tutar_girisi
 
 HESAP_AD = {"NAKIT": "Kasa", "BANKA": "Banka"}
@@ -27,6 +27,7 @@ def gider_girisi(R, K, bas, bit) -> None:
             st.session_state[f"gid_kat_{v}"] = "Nakliye"
     with st.container(border=True, key="gider_girisi"):
         st.markdown("#### ➕ Gider gir")
+        daire_uyarisi(st.session_state.get(f"gid_daire_{v}"))
         kategori = st.selectbox("Kategori *", kategoriler, key=f"gid_kat_{v}",
                                 help="Kategoriler Ayarlar ekranından düzenlenir.")
         g = bugun()

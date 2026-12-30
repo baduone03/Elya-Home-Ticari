@@ -58,6 +58,14 @@ def daire_sec(key: str) -> str:
              "kârından düşer. Kira, elektrik gibi giderlerde boş bırakın.") or ""
 
 
+def daire_uyarisi(islem_id: str | None) -> None:
+    """Gider formunun üstünde seçili daire: masraf yanlış daireye yazılmasın."""
+    d = next((d for d in teslimat.daireler(repo()) if d.teslimat.islem_id == islem_id), None) \
+        if islem_id else None
+    if d:
+        st.info(f"Bu gider **{escape(d.etiket)}** dairesine yazılacak.", icon="🏠")
+
+
 # ---------------------------------------------------------------------------
 # Raporlar > Daireler
 # ---------------------------------------------------------------------------

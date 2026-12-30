@@ -1713,7 +1713,8 @@ def test_satistan_tahsilata_ve_yeni_satisa(at):
     _hatasiz(at)
     assert cari.bakiye(R, m) == borc - 1000
     kutu = " ".join(x.value for x in at.markdown)
-    assert "kalan borcu" in kutu and f"{tl_metin(borc - 1000)} ₺" in kutu
+    assert "Alınan tutar" in kutu and "1.000,00 ₺" in kutu and "Kalan borcu" in kutu
+    assert f"{tl_metin(borc - 1000)} ₺" in kutu
     at.button(key="tahbtn_yeni_satis").click().run()
     _hatasiz(at)
     assert at.selectbox(key="sat_musteri").value is None      # boş satış formu
@@ -1727,6 +1728,10 @@ def test_ana_sayfadan_geciken_musteriye_tahsilat(at):
     at.button(key=f"gec_tahsilat_{m.cari_id}").click().run()
     _hatasiz(at)
     assert at.selectbox(key="tah_musteri_0").value == m.cari_id
+    from utils.para import tl
+    notlar = " ".join(c.value for c in at.caption)
+    assert f"**{tl(m.kalan)}** kadarının ödeme günü geçti" in notlar
+    assert "en eski borçtan" in notlar
     at.selectbox(key="tah_musteri_0").set_value(None).run()   # seçim zorla geri gelmez
     assert at.selectbox(key="tah_musteri_0").value is None
 
@@ -1775,8 +1780,10 @@ def test_daireden_gider_ekle(at, monkeypatch):
     assert at.session_state["kasa_sekme"] == "Giderler"
     assert at.selectbox(key="gid_daire_0").value == d.teslimat.islem_id
     assert at.selectbox(key="gid_kat_0").value == "Nakliye"
+    assert any("dairesine yazılacak" in i.value and d.ad in i.value for i in at.info)
     _tutar(at).input("500").run()
     _dugme(at, "Gideri kaydet").click().run()
     _hatasiz(at)
     assert teslimat.daireler(R)[0].kar == d.kar - 500
     assert at.selectbox(key="gid_daire_1").value is None      # sonraki gider genel
+    assert not any("dairesine yazılacak" in i.value for i in at.info)

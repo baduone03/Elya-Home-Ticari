@@ -1787,3 +1787,56 @@ def test_daireden_gider_ekle(at, monkeypatch):
     assert teslimat.daireler(R)[0].kar == d.kar - 500
     assert at.selectbox(key="gid_daire_1").value is None      # sonraki gider genel
     assert not any("dairesine yazılacak" in i.value for i in at.info)
+
+
+def test_stok_listesinde_secilen_urunun_adedi_degisir(at, monkeypatch):
+    from views import ortak
+    from tests.yardimci import kasa as kasa_bakiye
+    monkeypatch.setattr(ortak, "secimli_tablo", _ilk_satir_secili)
+    R = at.session_state["repo"]
+    v = next(v for v in stok.varyant_listesi(R, sadece_aktif=True)
+             if not v.hizmet and not v.renk and v.stok > 0)
+    kasa_once, cari_once = kasa_bakiye(R), [c.bakiye for c in cari.cari_listesi(R)]
+
+    def kutu():
+        return next(n for n in at.number_input if n.label == "🔢 Depodaki adet")
+
+    at.switch_page("views/stok.py").run()
+    at.text_input(key="stok_ara").input(v.urun_ad).run()
+    _hatasiz(at)
+    assert kutu().value == v.stok and _dugme(at, "Adedi kaydet").disabled   # değişmeden kayıt yok
+    kutu().set_value(v.stok + 3).run()
+    assert any(f"kaydedince **{v.stok + 3}** olacak (+3)" in c.value for c in at.caption)
+    _dugme(at, "Adedi kaydet").click().run()
+    _hatasiz(at)
+    assert stok.stok_adedi(R, v.varyant_id) == v.stok + 3
+    assert kutu().value == v.stok + 3 and _dugme(at, "Adedi kaydet").disabled
+    assert any(f"stok {v.stok} → {v.stok + 3}" in s.value for s in at.success)
+    kutu().set_value(0).run()
+    _dugme(at, "Adedi kaydet").click().run()
+    _hatasiz(at)
+    assert stok.stok_adedi(R, v.varyant_id) == 0
+    assert (kasa_bakiye(R), [c.bakiye for c in cari.cari_listesi(R)]) == (kasa_once, cari_once)
+
+
+def test_stok_adedi_renkli_urunde_secili_renge_yazilir_hizmette_cikmaz(at, monkeypatch):
+    from views import ortak
+    monkeypatch.setattr(ortak, "secimli_tablo", _ilk_satir_secili)
+    R = at.session_state["repo"]
+    vid = stok.urun_ekle_tam(R, "t@example.com", ad="Renkli Deneme", alis_fiyat=1, satis_fiyat=2,
+                             renkler=[("Mavi", 4), ("Yeşil", 5)])
+    stok.urun_ekle_tam(R, "t@example.com", ad="Deneme Hizmeti", satis_fiyat=2, hizmet=True)
+    uid = next(v.urun_id for v in stok.varyant_listesi(R) if v.renk == "Yeşil"
+               and v.urun_ad == "Renkli Deneme")
+    renkler = {v.renk: v.varyant_id for v in stok.varyant_listesi(R) if v.urun_id == uid}
+    assert vid
+    at.switch_page("views/stok.py").run()
+    at.text_input(key="stok_ara").input("Renkli Deneme").run()
+    at.selectbox(key="stok_kutu_renk").set_value(renkler["Yeşil"]).run()
+    next(n for n in at.number_input if n.label == "🔢 Depodaki adet").set_value(9).run()
+    _dugme(at, "Adedi kaydet").click().run()
+    _hatasiz(at)
+    assert [stok.stok_adedi(R, renkler[r]) for r in ("Mavi", "Yeşil")] == [4, 9]
+    at.text_input(key="stok_ara").input("Deneme Hizmeti").run()
+    _hatasiz(at)
+    assert not [n for n in at.number_input if n.label == "🔢 Depodaki adet"]

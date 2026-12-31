@@ -68,6 +68,30 @@ def urun_sil_penceresi(vidler: list[str]) -> None:
         st.rerun()
 
 
+def adet_degistir(v) -> None:
+    """Listede seçilen ürünün depodaki adedini düzeltir (sayım kaydı; Hareketler'den silinebilir)."""
+    ad = f"stok_adet_{v.varyant_id}"
+    kayit_sonucu_goster(ad)
+    with st.container(border=True, key="stok_kutu_adet"):
+        c1, c2 = st.columns(2, vertical_alignment="bottom")
+        # Anahtarda stok var: kayıttan ya da araya giren satıştan sonra kutu yeni adetle açılır
+        yeni = int(c1.number_input(
+            "🔢 Depodaki adet", min_value=0, step=1, value=max(v.stok, 0),
+            key=f"stok_kutu_adet_{v.varyant_id}_{v.stok}",
+            help="Depoda gerçekte kaç tane varsa onu yazın. Yalnızca stok değişir; kasa ve "
+                 "borçlar değişmez. Mal aldıysanız Alış'tan, sattıysanız Satış'tan girin."))
+        fark = yeni - v.stok
+        with c2:
+            kayit_dugmesi(
+                ad, "✔ Adedi kaydet",
+                lambda kimlik: stok.sayim_duzelt(R, K, varyant_id=v.varyant_id, sayilan=yeni,
+                                                 aciklama="", islem_id=kimlik),
+                tur="STOK_DUZELTME", hazir=fark != 0,
+                basari=lambda _: f"{ad_yaz(v)}: stok {v.stok} → {yeni} oldu.")
+        if fark:
+            st.caption(f"Şu an **{v.stok}**, kaydedince **{yeni}** olacak ({fark:+d}).")
+
+
 # 8 sekme telefonda tek satıra sığsın
 st.html("""<style>@media (max-width:640px){
 .st-key-stok_sekme [role="tablist"]{gap:.45rem!important}
@@ -157,7 +181,7 @@ with tab_liste:
             with islem_kutusu(stok_tablosu, f"**{len(ssec)} ürün seçildi**" if len(ssec) > 1
                               else f"**{v0.urun_ad}** seçildi"):
                 if len(ssec) == 1 and len(secilen) > 1:
-                    # Renkli ürün: düzenle/hareketler için renk seçilir
+                    # Renkli ürün: adet/düzenle/hareketler için renk seçilir
                     rmap = {v.varyant_id: v for v in secilen}
                     st.markdown("🎨 " + " · ".join(f"{v.renk or '—'}: **{v.stok}**"
                                                   for v in secilen))
@@ -165,6 +189,8 @@ with tab_liste:
                                            format_func=lambda i: f"{rmap[i].renk or '—'} "
                                                                  f"(Stok: {rmap[i].stok})")]
                 if len(ssec) == 1:
+                    if not v0.hizmet:
+                        adet_degistir(v0)
                     d1, d2 = st.columns(2)
                     d1.button("✏️ Düzenle", key="stok_kutu_duzenle", width="stretch",
                               help="Ad, renk, ebat, fiyat, kritik seviye",
